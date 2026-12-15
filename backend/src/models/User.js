@@ -31,9 +31,20 @@ const userSchema = new mongoose.Schema({
     type: Boolean,
     default: true,
     required: true
+  },
+  bootstrapAdmin: {
+    type: Boolean,
+    default: false,
+    select: false
   }
 }, {
   timestamps: true
 });
+
+// Only the one-time CLI bootstrap may claim this marker; the partial unique index makes concurrent bootstraps race safely.
+userSchema.index(
+  { bootstrapAdmin: 1 },
+  { unique: true, partialFilterExpression: { bootstrapAdmin: true } }
+);
 
 module.exports = mongoose.model('User', userSchema);

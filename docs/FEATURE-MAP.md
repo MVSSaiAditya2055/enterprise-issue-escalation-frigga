@@ -8,7 +8,11 @@
 | JWT and active-account authorization | `backend/src/middleware/auth.js`, `backend/src/middleware/errorHandler.js` | 1 - implemented |
 | React registration, login, protected landing page, and race-safe auth restoration | `frontend/src/App.jsx`, `frontend/src/context/AuthContext.jsx`, `frontend/src/components/AuthForm.jsx`, `frontend/src/pages/` | 1 - implemented |
 | Frontend API requests and safe transport/response errors | `frontend/src/api/client.js`, `frontend/test/apiClient.test.js` | 1 - implemented |
-| API contract and architecture decisions | `docs/API-REFERENCE.md`, `docs/DECISIONS.md` | 1 - implemented |
+| API contract and endpoint permissions | `docs/API-REFERENCE.md` | 1/2 - implemented |
+| Architecture and security decisions | `docs/DECISIONS.md` | 1/2 - implemented |
+| Backend RBAC and administrator account APIs | `backend/src/middleware/authorizeRoles.js`, `backend/src/routes/adminUserRoutes.js`, `backend/src/controllers/adminUserController.js`, `backend/src/services/adminUserService.js` | 2 - implemented |
+| Initial administrator provisioning | `backend/src/scripts/bootstrapAdmin.js`, `backend/src/models/User.js` | 2 - implemented |
+| Role-aware dashboards and administrator user management | `frontend/src/App.jsx`, `frontend/src/pages/AccessDeniedPage.jsx`, `frontend/src/pages/AdminUsersPage.jsx`, `frontend/src/components/AdminUserForm.jsx` | 2 - implemented |
 | Development and test records | `docs/DEVELOPMENT-LOG.md`, `docs/TESTING.md` | 1 - implemented |
 | CodeZero activity provenance | `docs/CODEZERO-ACTIVITY-LOG.md` | 1 - recorded |
 | Ticket creation, lifecycle, history, and comments | Not created | Planned |

@@ -21,3 +21,23 @@
 
 No dependencies, environment configuration, schemas, or authentication
 endpoints changed.
+
+## Phase 2 — RBAC and administrator user management
+
+- Added reusable role authorization and protected administrator user APIs for
+  list, detail, support-account creation, and role/status updates.
+- Kept public registration employee-only and mapped all management responses
+  to safe user fields.
+- Made administrator updates immutable through the API. Promotion requires
+  `isActive: true` in the same atomic database update; the API rejects a
+  combined promotion/deactivation request.
+- Added the initial administrator CLI with interactive name/email prompts and
+  hidden password input, plus a unique partial bootstrap marker index.
+- Added an isolated MongoDB test URI guard and backend unit/integration tests.
+- Added role-aware front-end routes, access-denied messaging, role-specific
+  informational landing copy, and an administrator user-management page.
+- Updated API, feature, decision, testing, setup, and CodeZero activity docs.
+
+The Mongo-backed API test was skipped in this environment because no isolated
+`MONGODB_TEST_URI` was configured; the automated results are recorded in
+`docs/TESTING.md`. No ticket workflow was added.
