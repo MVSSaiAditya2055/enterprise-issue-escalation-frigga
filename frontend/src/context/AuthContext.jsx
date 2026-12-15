@@ -20,17 +20,21 @@ export function AuthProvider({ children }) {
 
     apiRequest('/auth/me', { token })
       .then(({ user: currentUser }) => {
-        if (isMounted) setUser(currentUser);
-      })
-      .catch(() => {
-        localStorage.removeItem(TOKEN_KEY);
-        if (isMounted) {
-          setToken(null);
-          setUser(null);
+        if (isMounted && localStorage.getItem(TOKEN_KEY) === token) {
+          setUser(currentUser);
         }
       })
+      .catch((error) => {
+        // Only a confirmed unauthorized response invalidates this still-current token.
+        if (!isMounted || localStorage.getItem(TOKEN_KEY) !== token) return;
+        if (error.status !== 401) return;
+
+        localStorage.removeItem(TOKEN_KEY);
+        setToken(null);
+        setUser(null);
+      })
       .finally(() => {
-        if (isMounted) setIsLoading(false);
+        if (isMounted && localStorage.getItem(TOKEN_KEY) === token) setIsLoading(false);
       });
 
     return () => { isMounted = false; };

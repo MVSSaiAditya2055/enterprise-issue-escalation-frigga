@@ -15,6 +15,17 @@ test('health endpoint returns the standard success response', async () => {
   });
 });
 
+test('unknown API routes return the standard JSON error response', async () => {
+  const response = await request(createApp()).get('/api/unknown');
+
+  assert.equal(response.status, 404);
+  assert.deepEqual(response.body, {
+    success: false,
+    data: null,
+    error: { message: 'The requested API endpoint was not found.' }
+  });
+});
+
 test('profile endpoint rejects requests without a bearer token', async () => {
   const response = await request(createApp()).get('/api/auth/me');
 

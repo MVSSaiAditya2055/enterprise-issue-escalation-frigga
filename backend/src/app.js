@@ -2,6 +2,7 @@ const cors = require('cors');
 const express = require('express');
 const authRoutes = require('./routes/authRoutes');
 const errorHandler = require('./middleware/errorHandler');
+const AppError = require('./utils/AppError');
 
 // Configure the HTTP application separately from server startup so it can be tested independently.
 function createApp() {
@@ -20,6 +21,10 @@ function createApp() {
     });
   });
   app.use('/api/auth', authRoutes);
+  // Keep API misses in the documented JSON envelope instead of Express's default HTML 404.
+  app.use('/api', (req, res, next) => {
+    next(new AppError(404, 'The requested API endpoint was not found.'));
+  });
   app.use(errorHandler);
 
   return app;

@@ -2,6 +2,8 @@
 
 ResolveNow is being developed incrementally as a MERN application. The current baseline includes employee registration, login, JWT-protected profile access, and a responsive signed-in landing page. Ticket workflows and privileged role operations are not implemented yet.
 
+The API returns a consistent JSON error response for unknown `/api` endpoints. The frontend displays safe, actionable messages when a request cannot reach the server or receives an invalid response. Profile restoration preserves the saved token on network/server failures and clears it only when the API confirms the session is unauthorized.
+
 ## Requirements
 
 - Node.js 20.19 or newer
@@ -21,8 +23,8 @@ Do not commit `.env` or use the example JWT secret outside local setup. Use HTTP
 ## Verify
 
 - Run backend tests with `npm test`.
+- Run frontend API client tests with `npm test -w frontend`.
 - Build the frontend with `npm run build -w frontend`.
 - Check API availability at `GET http://localhost:4000/api/health`.
 
-The initial authentication endpoints and response shapes are documented in [docs/API.md](./docs/API.md). Architecture decisions and the feature-to-file map are in [docs/DECISIONS.md](./docs/DECISIONS.md) and [docs/FEATURE-MAP.md](./docs/FEATURE-MAP.md).
-Code0-assisted work is tracked separately in [docs/CODE0-ASSISTED-CHANGES.md](./docs/CODE0-ASSISTED-CHANGES.md).
+The API endpoints and response shapes are documented in [docs/API-REFERENCE.md](./docs/API-REFERENCE.md). See the [feature map](./docs/FEATURE-MAP.md), [development log](./docs/DEVELOPMENT-LOG.md), and [testing notes](./docs/TESTING.md) for implementation status and verification. Actual CodeZero-assisted activities are recorded in [docs/CODEZERO-ACTIVITY-LOG.md](./docs/CODEZERO-ACTIVITY-LOG.md).

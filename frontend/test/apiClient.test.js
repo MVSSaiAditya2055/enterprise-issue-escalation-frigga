@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { apiRequest } from '../src/api/client.js';
+
+const originalFetch = globalThis.fetch;
+
+test.afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
+
+test('apiRequest returns data from a successful JSON response', async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    success: true,
+    data: { status: 'ok' },
+    error: null
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+  assert.deepEqual(await apiRequest('/health'), { status: 'ok' });
+});
+
+test('apiRequest preserves a JSON API error message', async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    success: false,
+    data: null,
+    error: { message: 'Not authorized.' }
+  }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+
+  await assert.rejects(apiRequest('/auth/me'), {
+    message: 'Not authorized.',
+    status: 401
+  });
+});
+
+test('apiRequest handles JSON error responses without an error object', async () => {
+  globalThis.fetch = async () => new Response('null', {
+    status: 500,
+    headers: { 'Content-Type': 'application/json' }
+  });
+
+  await assert.rejects(apiRequest('/health'), {
+    message: 'The request could not be completed.',
+    status: 500
+  });
+});
+
+test('apiRequest reports network failures without exposing a low-level fetch error', async () => {
+  globalThis.fetch = async () => {
+    throw new TypeError('socket details');
+  };
+
+  await assert.rejects(apiRequest('/health'), (error) => {
+    assert.equal(error.message, 'Unable to reach the server. Check your connection and try again.');
+    assert.equal(error.status, undefined);
+    return true;
+  });
+});
+
+test('apiRequest reports non-JSON error responses with a safe fallback', async () => {
+  globalThis.fetch = async () => new Response('<html>proxy failure</html>', {
+    status: 502,
+    headers: { 'Content-Type': 'text/html' }
+  });
+
+  await assert.rejects(apiRequest('/health'), {
+    message: 'The server returned an unexpected response (502).',
+    status: 502
+  });
+});
+
+test('apiRequest reports malformed JSON success responses with a safe fallback', async () => {
+  globalThis.fetch = async () => new Response('{not json', {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' }
+  });
+
+  await assert.rejects(apiRequest('/health'), {
+    message: 'The server returned an invalid response. Please try again.',
+    status: 200
+  });
+});
