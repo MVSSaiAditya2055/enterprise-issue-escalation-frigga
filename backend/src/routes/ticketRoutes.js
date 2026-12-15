@@ -1,0 +1,16 @@
+const express = require('express');
+const ticketController = require('../controllers/ticketController');
+const { requireAuthentication } = require('../middleware/auth');
+const authorizeRoles = require('../middleware/authorizeRoles');
+const asyncHandler = require('../utils/asyncHandler');
+
+const router = express.Router();
+
+router.use(asyncHandler(requireAuthentication));
+router.get('/', asyncHandler(ticketController.listTickets));
+router.post('/', asyncHandler(ticketController.createTicket));
+router.get('/:ticketId', asyncHandler(ticketController.getTicket));
+router.patch('/:ticketId/status', authorizeRoles('support_agent', 'support_manager', 'administrator'), asyncHandler(ticketController.updateTicketStatus));
+router.patch('/:ticketId', asyncHandler(ticketController.updateTicket));
+
+module.exports = router;

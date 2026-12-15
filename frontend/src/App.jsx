@@ -5,6 +5,9 @@ import AdminUsersPage from './pages/AdminUsersPage';
 import DashboardPage from './pages/DashboardPage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
+import TicketCreatePage from './pages/TicketCreatePage';
+import TicketDetailPage from './pages/TicketDetailPage';
+import TicketListPage from './pages/TicketListPage';
 
 // Keep public and protected screens in one route table for a clear initial application flow.
 function ProtectedRoute({ children, allowedRoles }) {
@@ -33,6 +36,18 @@ export default function App() {
       <Route
         path="/admin/users"
         element={<ProtectedRoute allowedRoles={['administrator']}><AdminUsersPage /></ProtectedRoute>}
+      />
+      <Route
+        path="/tickets"
+        element={<ProtectedRoute><TicketListPage /></ProtectedRoute>}
+      />
+      <Route
+        path="/tickets/new"
+        element={<ProtectedRoute><TicketCreatePage /></ProtectedRoute>}
+      />
+      <Route
+        path="/tickets/:ticketId"
+        element={<ProtectedRoute><TicketDetailPage /></ProtectedRoute>}
       />
       <Route path="/access-denied" element={<AccessDeniedPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />

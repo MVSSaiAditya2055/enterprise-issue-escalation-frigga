@@ -1,10 +1,12 @@
 # ResolveNow Service Desk
 
-ResolveNow is an incrementally developed MERN service desk application. The current implementation includes employee registration/login, JWT-protected profile access, backend role-based access control, administrator user management, support account provisioning, and role-aware workspace pages. Ticket workflows such as ticket creation, assignment, SLA handling, and analytics are not implemented yet.
+ResolveNow is an incrementally developed MERN service desk application. The current implementation includes employee registration/login, JWT-protected profile access, backend role-based access control, administrator user management, support account provisioning, and core ticket creation, listing, retrieval, editing, and status changes.
 
 The API returns a consistent JSON error response for unknown `/api` endpoints. The frontend displays safe, actionable messages when a request cannot reach the server or receives an invalid response. Profile restoration preserves the saved token on network/server failures and clears it only when the API confirms the session is unauthorized.
 
-Administrators can list and search users, provision support agent/manager accounts, update non-admin roles, and activate/deactivate non-admin accounts. Initial administrator setup uses an interactive CLI; passwords are entered without echo. Existing administrator accounts cannot be demoted or deactivated through the application. Role-specific workspaces are informational and do not claim ticket functionality.
+Administrators can list and search users, provision support agent/manager accounts, update non-admin roles, and activate/deactivate non-admin accounts. Initial administrator setup uses an interactive CLI; passwords are entered without echo. Existing administrator accounts cannot be demoted or deactivated through the application. Employees see only their own tickets; support agents, managers, and administrators can access the shared ticket queue, with status actions limited by role.
+
+Ticket assignment, activity history, SLA monitoring, escalation, comments, notifications, advanced search, analytics, audit logging, and ticket deletion are not implemented.
 
 ## Requirements
 
@@ -34,4 +36,4 @@ Administrator role/status immutability is intentional: an existing administrator
 
 The API endpoints, response shapes, and role permissions are documented in [docs/API-REFERENCE.md](./docs/API-REFERENCE.md). See the [feature map](./docs/FEATURE-MAP.md), [architecture decisions](./docs/DECISIONS.md), [development log](./docs/DEVELOPMENT-LOG.md), and [testing notes](./docs/TESTING.md) for implementation status and verification. Actual CodeZero-assisted activities are recorded in [docs/CODEZERO-ACTIVITY-LOG.md](./docs/CODEZERO-ACTIVITY-LOG.md).
 
-Phase 2 was independently verified by the developer: all backend and frontend tests passed, the production build succeeded, and the admin bootstrap and role-management flows were manually exercised. Known non-blocking limitations include Mongoose deprecation warnings for `findOneAndUpdate`'s `new` option, no automated React component integration tests, and the administrator immutability policy described above.
+Phase 2 was independently verified by the developer, and Phase 3 automated verification is recorded in [docs/TESTING.md](./docs/TESTING.md). The current ticket UI has API-client tests but no automated React component integration tests. Backend test output includes a Mongoose deprecation warning for `findOneAndUpdate`'s `new` option. The administrator immutability policy and remaining ticket scope are documented above and in [docs/DECISIONS.md](./docs/DECISIONS.md).

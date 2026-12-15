@@ -24,6 +24,8 @@ export default function DashboardPage() {
       <header className="topbar">
         <Link className="brand" to="/dashboard">ResolveNow</Link>
         <div className="account-menu">
+          <Link to="/tickets">{user.role === 'employee' ? 'My tickets' : 'Tickets'}</Link>
+          <Link to="/tickets/new">Create ticket</Link>
           {user.role === 'administrator' && <Link to="/admin/users">User management</Link>}
           <span>{user.name}</span>
           <button className="button button-secondary" onClick={logout}>Sign out</button>

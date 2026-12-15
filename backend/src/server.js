@@ -2,6 +2,7 @@ const path = require('node:path');
 require('dotenv').config({ path: path.resolve(__dirname, '../../.env') });
 const createApp = require('./app');
 const connectDatabase = require('./config/database');
+const Ticket = require('./models/Ticket');
 
 // Validate required secrets before accepting requests so authentication cannot start insecurely.
 async function startServer() {
@@ -10,6 +11,7 @@ async function startServer() {
   }
 
   await connectDatabase();
+  await Ticket.ensureTicketIndexes();
 
   const port = Number(process.env.PORT) || 4000;
   const app = createApp();

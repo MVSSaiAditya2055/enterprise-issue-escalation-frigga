@@ -100,3 +100,61 @@
 - **Limitations:** Mongoose deprecation warnings, no automated React
   component integration tests, and immutable administrator role/status via
   application APIs remain documented.
+
+## Phase 3 — core ticket management
+
+- **Objective:** Implement core ticket creation, role- and ownership-scoped
+  access, safe editing, status transitions, and responsive authenticated UI
+  without adding excluded later-phase workflows.
+- **CodeZero assistance:** Inspected the existing MERN architecture and
+  policies; implemented the ticket model/indexes, API, validation, owner
+  scoping, collision-safe IDs, atomic transitions, frontend pages/navigation,
+  bearer-token regression, tests, and documentation.
+- **CodeZero-run verification:** `npm test` — 36 passed, 0 failed, 0 skipped,
+  including isolated MongoDB ticket integration; `npm test -w frontend` —
+  8 passed, 0 failed, 0 skipped; `npm run build -w frontend` — successful,
+  52 modules transformed.
+- **Manual verification:** No Phase 3 browser verification is claimed in this
+  log.
+- **Limitations:** The current frontend setup does not include automated React
+  component integration tests. Assignment, history, SLA, escalation,
+  comments, notifications, search, analytics, audit logging, and deletion
+  remain out of scope.
+
+## Phase 3 — ticket status selection correction
+
+- **Reported issue and root cause:** Independent browser testing found that
+  support agents could not submit status changes because the dropdown
+  displayed a default transition while the submitted state remained empty.
+- **CodeZero assistance:** Inspected the issue and prepared an approved
+  correction plan covering consistent status selection, submission
+  validation, regression tests, and documentation.
+- **Execution limitation:** CodeZero could not execute the approved plan
+  because its daily tool-call limit was exhausted. No source changes were
+  made by CodeZero during this correction task.
+- **Developer implementation:** Implemented the approved correction manually
+  with ChatGPT assistance, preserving existing backend APIs, permissions,
+  dependencies, and architecture.
+- **Files affected:** `frontend/src/pages/TicketDetailPage.jsx`,
+  `frontend/src/utils/ticketStatus.js`, and
+  `frontend/test/ticketStatus.test.js`, plus corresponding documentation.
+- **Outcome:** Dropdown display and API submission now use the same
+  validated status selection. Empty and unavailable transitions are
+  prevented from being submitted.
+
+## Independent Phase 3 verification report
+
+- **Reported by:** Developer, after personally running automated checks
+  and browser workflows.
+- **Automated results:** `npm test` — 36 passed, 0 failed, 0 skipped,
+  including isolated MongoDB integration tests before the frontend
+  correction; `npm test -w frontend` — 13 passed, 0 failed, 0 skipped
+  after the correction; `npm run build -w frontend` — successful,
+  53 modules transformed in 1.36 seconds.
+- **Manual results:** Employee ticket creation, viewing, editing, ownership
+  restrictions, staff ticket visibility, agent status transitions, manager
+  reopening and closure, and continued administrator user-management
+  functionality were verified.
+- **Limitations:** No automated React component integration tests.
+  Existing Mongoose deprecation warnings remain non-blocking.
+  Closed tickets are terminal under the current business rules.

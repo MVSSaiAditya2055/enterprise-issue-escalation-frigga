@@ -1,5 +1,9 @@
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const USER_ROLES = ['administrator', 'support_manager', 'support_agent', 'employee'];
+const TICKET_CATEGORIES = ['account_access', 'hardware', 'software', 'network', 'other'];
+const TICKET_PRIORITIES = ['low', 'medium', 'high', 'urgent'];
+const TICKET_STATUSES = ['open', 'in_progress', 'resolved', 'closed'];
+const TICKET_ID_PATTERN = /^RN-[0-9A-HJKMNP-TV-Z]{16}$/i;
 
 function isRequestObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -100,11 +104,96 @@ function validateUserListQuery(query = {}) {
   return null;
 }
 
+function validateTicketId(ticketId) {
+  return typeof ticketId === 'string' && TICKET_ID_PATTERN.test(ticketId)
+    ? null
+    : 'A valid ticket ID is required.';
+}
+
+function validateTicketContent(body, { allowEmpty = false } = {}) {
+  if (!isRequestObject(body)) return 'A ticket object is required.';
+  const keys = Object.keys(body);
+  const allowed = ['title', 'description', 'category', 'priority'];
+  if (keys.some((key) => !allowed.includes(key)) || (!allowEmpty && keys.length === 0)) {
+    return 'Provide title, description, category, and/or priority only.';
+  }
+  if (Object.hasOwn(body, 'title')
+    && (typeof body.title !== 'string' || body.title.trim().length < 3 || body.title.trim().length > 160)) {
+    return 'Title must be between 3 and 160 characters.';
+  }
+  if (Object.hasOwn(body, 'description')
+    && (typeof body.description !== 'string' || body.description.trim().length < 1 || body.description.trim().length > 10000)) {
+    return 'Description must be between 1 and 10000 characters.';
+  }
+  if (Object.hasOwn(body, 'category') && !TICKET_CATEGORIES.includes(body.category)) {
+    return 'A valid ticket category is required.';
+  }
+  if (Object.hasOwn(body, 'priority') && !TICKET_PRIORITIES.includes(body.priority)) {
+    return 'A valid ticket priority is required.';
+  }
+  return null;
+}
+
+function validateTicketCreation(body) {
+  const validationError = validateTicketContent(body);
+  if (validationError) return validationError;
+  for (const field of ['title', 'description', 'category', 'priority']) {
+    if (!Object.hasOwn(body, field)) return `Ticket ${field} is required.`;
+  }
+  return null;
+}
+
+function validateTicketUpdate(body) {
+  return validateTicketContent(body);
+}
+
+function validateTicketStatusUpdate(body) {
+  if (!isRequestObject(body)) return 'A ticket status object is required.';
+  if (Object.keys(body).length !== 1 || !Object.hasOwn(body, 'status')) {
+    return 'Provide status only.';
+  }
+  if (!TICKET_STATUSES.includes(body.status)) return 'A valid ticket status is required.';
+  return null;
+}
+
+function validateTicketListQuery(query = {}) {
+  if (!isRequestObject(query)) return 'Ticket-list query parameters must be strings.';
+  if (Object.keys(query).some((key) => !['page', 'limit'].includes(key))) {
+    return 'Unsupported ticket-list query parameter.';
+  }
+  if (Object.values(query).some((value) => typeof value !== 'string')) {
+    return 'Ticket-list query parameters must be strings.';
+  }
+  const page = query.page === undefined ? 1 : Number(query.page);
+  if (query.page !== undefined
+    && (!/^\d+$/.test(query.page) || !Number.isSafeInteger(page) || page < 1)) {
+    return 'page must be a safe positive integer.';
+  }
+  const limit = query.limit === undefined ? 25 : Number(query.limit);
+  if (query.limit !== undefined
+    && (!/^\d+$/.test(query.limit) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100)) {
+    return 'limit must be an integer between 1 and 100.';
+  }
+  if (!Number.isSafeInteger((page - 1) * limit)) {
+    return 'The requested pagination offset is too large.';
+  }
+  return null;
+}
+
 module.exports = {
+  TICKET_CATEGORIES,
+  TICKET_ID_PATTERN,
+  TICKET_PRIORITIES,
+  TICKET_STATUSES,
   USER_ROLES,
   validateAdminUserCreation,
   validateAdminUserUpdate,
   validateLogin,
   validateRegistration,
+  validateTicketCreation,
+  validateTicketId,
+  validateTicketListQuery,
+  validateTicketStatusUpdate,
+  validateTicketUpdate,
   validateUserListQuery
 };

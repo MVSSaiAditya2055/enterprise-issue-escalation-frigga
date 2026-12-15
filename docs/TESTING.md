@@ -8,6 +8,31 @@
 | `npm test -w frontend` | **Developer independently verified:** 7 passed, 0 failed, 0 skipped, including bearer Authorization header regression. |
 | `npm run build -w frontend` | **Developer independently verified:** successful; 48 modules transformed in 703 ms. |
 
+## Phase 3 verification
+
+| Command | Result |
+| --- | --- |
+| `npm test` | **CodeZero-run:** 36 passed, 0 failed, 0 skipped. The isolated MongoDB admin and ticket integration suites ran against the validated test database. |
+| `npm test -w frontend` | **CodeZero-run:** 8 passed, 0 failed, 0 skipped, including ticket bearer Authorization coverage. |
+| `npm run build -w frontend` | **CodeZero-run:** successful; 52 modules transformed. |
+
+Backend output includes the existing non-blocking Mongoose deprecation
+warning for `findOneAndUpdate()`'s `new` option.
+
+Phase 3 automated coverage exercises ticket input validation, 401/403 access,
+employee owner scoping and cross-owner 404 behavior, staff ticket visibility,
+server-assigned creator/initial status/null assignee, field allowlists,
+content editing, role-specific status transitions, duplicate-ID index
+enforcement, concurrent ticket creation with distinct IDs, and concurrent
+status updates where only one conflicting transition succeeds. The test
+connects only after validating `MONGODB_TEST_URI`, checks the connected DB
+name, and cleans up only IDs created by the test. The browser has not been
+independently/manual tested for Phase 3 in this report.
+
+Frontend automation covers the shared API client's ticket bearer header.
+There are no automated React component integration tests in the existing
+frontend setup.
+
 ## Coverage and limitations
 
 - Backend unit tests cover role middleware (401/403/allowed), admin payload
@@ -42,3 +67,40 @@
   `findOneAndUpdate()` is deprecated in favor of `returnDocument: 'after'`.
 - Existing administrators cannot be demoted/deactivated through the app;
   emergency recovery is an operator procedure. See `docs/DECISIONS.md`.
+
+## Phase 3 independent verification and status correction
+
+| Command | Result |
+| --- | --- |
+| `npm test` | **Developer independently verified:** 36 passed, 0 failed, 0 skipped, including isolated MongoDB integration tests. |
+| `npm test -w frontend` | **Developer independently verified:** 13 passed, 0 failed, 0 skipped, including five new status selection regression tests. |
+| `npm run build -w frontend` | **Developer independently verified:** successful; 53 modules transformed in 1.36 seconds. |
+
+The backend suite was independently verified before the frontend status
+correction. No backend source files changed during the correction.
+
+Independent browser testing identified a status submission issue where the
+dropdown displayed a valid transition but submitted an empty status value
+unless the selection was explicitly changed.
+
+- Added regression coverage for untouched default selections, explicit valid
+  selections, invalid selections, previously selected but unavailable
+  statuses, and empty transition lists.
+- Verified employee ticket creation, viewing, content editing, ownership
+  restrictions, and status change restrictions.
+- Verified support-agent ticket visibility and permitted status transitions.
+- Verified support-manager resolution, reopening of resolved tickets, and
+  ticket closure.
+- Confirmed that closed tickets cannot transition to another status under
+  the current business rules.
+- Verified administrator ticket visibility and continued access to existing
+  user-management functionality.
+
+CodeZero prepared the correction plan, but implementation was completed
+manually with ChatGPT assistance due to CodeZero's daily tool-call limit.
+
+The frontend regression tests exercise the status selection helper rather
+than a mounted React component. Browser behavior was verified separately
+by the developer. Existing Mongoose deprecation warnings and the absence
+of automated React component integration tests remain non-blocking
+limitations.

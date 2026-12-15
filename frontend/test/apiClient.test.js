@@ -34,6 +34,22 @@ test('apiRequest sends the supplied bearer token to administrator endpoints', as
   assert.equal(requestOptions.options.headers.Authorization, 'Bearer admin-session-token');
 });
 
+test('apiRequest sends the supplied bearer token to ticket endpoints', async () => {
+  let requestOptions;
+  globalThis.fetch = async (url, options) => {
+    requestOptions = { url, options };
+    return new Response(JSON.stringify({
+      success: true,
+      data: { tickets: [] },
+      error: null
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  await apiRequest('/tickets?page=1&limit=25', { token: 'ticket-session-token' });
+
+  assert.equal(requestOptions.options.headers.Authorization, 'Bearer ticket-session-token');
+});
+
 test('apiRequest preserves a JSON API error message', async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({
     success: false,

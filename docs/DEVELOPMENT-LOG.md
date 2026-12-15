@@ -90,3 +90,57 @@ no isolated `MONGODB_TEST_URI` was configured.
 - Remaining non-blocking limitations: Mongoose `new` option deprecation
   warnings, no automated React component integration tests, and app-level
   immutability of administrator role/status (operator MongoDB recovery only).
+
+## Phase 3 — core ticket management
+
+- Added the Ticket schema with public random identifiers, creator and nullable
+  assignee references, controlled initial status, timestamps, and explicit
+  unique/listing indexes.
+- Mounted authenticated ticket endpoints for creation, paginated listing,
+  detail, content edits, and role-limited status changes. Ticket ownership is
+  server-derived; employee data access is owner-scoped; protected fields are
+  excluded from write allowlists.
+- Added collision retries backed by the unique identifier index and atomic
+  status transition conditions, compatible with standalone MongoDB.
+- Added responsive ticket list/create/detail/edit pages, navigation for each
+  role, and explicit bearer token passing for ticket API calls.
+- Added validator and isolated MongoDB integration coverage for validation,
+  ownership and role boundaries, protected fields, identifier uniqueness and
+  concurrent creation, plus concurrent status transitions. The frontend API
+  client has a ticket bearer-header test; React component integration tests
+  are not part of the current test setup.
+- Verification results are recorded in `docs/TESTING.md`; browser/manual
+  testing is not claimed unless separately reported.
+- Assignment, history, SLA, escalation, comments, notifications, advanced
+ search, analytics, audit logging, and deletion remain out of scope.
+
+## Phase 3 — ticket status selection correction
+
+- Independent browser testing identified a mismatch between the displayed
+- Independent browser testing identified a mismatch between the displayed
+  status selection and the value submitted to the ticket status API.
+- Root cause: `TicketDetailPage` displayed the first available status while
+  `nextStatus` remained empty until an explicit selection was made.
+- CodeZero prepared an approved correction plan but could not execute it
+  because its daily tool-call limit was exhausted. The developer implemented
+  the correction manually with ChatGPT assistance.
+- Added `frontend/src/utils/ticketStatus.js` to resolve default selections
+  and reject invalid or unavailable status values.
+- Updated `TicketDetailPage` to use the same resolved value for dropdown
+  display and API submission, reset selections when loading tickets, and
+  prevent submission without a valid status.
+- Added five focused regression tests in
+  `frontend/test/ticketStatus.test.js` covering default, explicit, invalid,
+  unavailable, and empty status selections.
+- `npm test -w frontend` was independently run by the developer: 13 passed,
+  0 failed, 0 skipped.
+- `npm run build -w frontend` was independently run by the developer:
+  successful, 53 modules transformed in 1.36 seconds.
+- Manual browser verification confirmed agent and manager status transition
+  behavior, including manager-only reopening of resolved tickets among
+  these two roles and the terminal nature of closed tickets.
+- Remaining non-blocking limitations: Mongoose `new` option deprecation
+  warnings and no automated React component integration tests.
+
+No backend APIs, role permissions, schemas, dependencies, or environment
+configuration changed during this correction.

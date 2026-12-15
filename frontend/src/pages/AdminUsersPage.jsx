@@ -66,6 +66,8 @@ export default function AdminUsersPage() {
         <Link className="brand" to="/dashboard">ResolveNow</Link>
         <nav className="account-menu" aria-label="Administrator navigation">
           <Link to="/dashboard">Workspace</Link>
+          <Link to="/tickets">Tickets</Link>
+          <Link to="/tickets/new">Create ticket</Link>
           <span>{user.name} · Administrator</span>
           <button className="button button-secondary" onClick={logout}>Sign out</button>
         </nav>
