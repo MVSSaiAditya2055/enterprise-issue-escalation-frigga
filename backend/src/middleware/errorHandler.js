@@ -5,9 +5,12 @@ function errorHandler(error, req, res, next) {
   }
 
   const status = error.statusCode
+    || (error.type === 'entity.parse.failed' && error.status === 400 ? 400 : 0)
     || (error.name === 'ValidationError' ? 400 : 0)
     || (error.code === 11000 ? 409 : 500);
-  const message = status === 500 ? 'An unexpected server error occurred.' : error.message;
+  const message = error.type === 'entity.parse.failed'
+    ? 'The request body contains invalid JSON.'
+    : status === 500 ? 'An unexpected server error occurred.' : error.message;
   if (status === 500) {
     console.error(error);
   }

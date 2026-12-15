@@ -1,22 +1,30 @@
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const USER_ROLES = ['administrator', 'support_manager', 'support_agent', 'employee'];
 
-// Keep request validation explicit and dependency-free for the initial authentication endpoints.
-function validateRegistration({ name, email, password } = {}) {
+function isRequestObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+// Keep auth validation dependency-free and guard malformed parsed JSON before reading fields.
+function validateRegistration(body) {
+  if (!isRequestObject(body)) return 'A registration object is required.';
+  const { name, email, password } = body;
   if (typeof name !== 'string' || name.trim().length === 0 || name.trim().length > 100) {
     return 'Name is required and must be 100 characters or fewer.';
   }
   if (typeof email !== 'string' || !EMAIL_PATTERN.test(email.trim())) {
     return 'A valid email address is required.';
   }
-  if (typeof password !== 'string' || password.length < 8 || password.length > 72) {
-    return 'Password must be between 8 and 72 characters.';
+  if (typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
+    return 'Password must contain at least 8 characters and no more than 72 UTF-8 bytes.';
   }
   return null;
 }
 
 // Login accepts only the credentials needed to authenticate an existing account.
-function validateLogin({ email, password } = {}) {
+function validateLogin(body) {
+  if (!isRequestObject(body)) return 'A login object is required.';
+  const { email, password } = body;
   if (typeof email !== 'string' || !EMAIL_PATTERN.test(email.trim())) {
     return 'A valid email address is required.';
   }
@@ -26,7 +34,9 @@ function validateLogin({ email, password } = {}) {
   return null;
 }
 
-function validateAdminUserCreation({ name, email, password, role } = {}) {
+function validateAdminUserCreation(body) {
+  if (!isRequestObject(body)) return 'A user creation object is required.';
+  const { name, email, password, role } = body;
   const credentialsError = validateRegistration({ name, email, password });
   if (credentialsError) return credentialsError;
   if (!['support_manager', 'support_agent'].includes(role)) {
@@ -56,16 +66,27 @@ function validateAdminUserUpdate(body = {}) {
 }
 
 function validateUserListQuery(query = {}) {
+  if (!isRequestObject(query)) return 'User-list query parameters must be strings.';
   const allowed = ['page', 'limit', 'search', 'role', 'isActive'];
   if (Object.keys(query).some((key) => !allowed.includes(key))) {
     return 'Unsupported user-list query parameter.';
   }
-  if (query.page !== undefined && (!/^\d+$/.test(query.page) || Number(query.page) < 1)) {
-    return 'page must be a positive integer.';
+  if (Object.values(query).some((value) => typeof value !== 'string')) {
+    return 'User-list query parameters must be strings.';
   }
+
+  const page = query.page === undefined ? 1 : Number(query.page);
+  if (query.page !== undefined
+    && (!/^\d+$/.test(query.page) || !Number.isSafeInteger(page) || page < 1)) {
+    return 'page must be a safe positive integer.';
+  }
+  const limit = query.limit === undefined ? 25 : Number(query.limit);
   if (query.limit !== undefined
-    && (!/^\d+$/.test(query.limit) || Number(query.limit) < 1 || Number(query.limit) > 100)) {
+    && (!/^\d+$/.test(query.limit) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100)) {
     return 'limit must be an integer between 1 and 100.';
+  }
+  if (!Number.isSafeInteger((page - 1) * limit)) {
+    return 'The requested pagination offset is too large.';
   }
   if (query.search !== undefined && (typeof query.search !== 'string' || query.search.length > 100)) {
     return 'search must be 100 characters or fewer.';

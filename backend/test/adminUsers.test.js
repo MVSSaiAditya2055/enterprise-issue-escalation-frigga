@@ -6,7 +6,13 @@ const test = require('node:test');
 const request = require('supertest');
 const createApp = require('../src/app');
 const User = require('../src/models/User');
-const { enabled, testUri } = require('../src/utils/testDatabaseIsolation');
+const {
+  developmentDatabaseName,
+  enabled,
+  testDatabaseName,
+  testUri,
+  validateDatabaseIsolation
+} = require('../src/utils/testDatabaseIsolation');
 
 test('admin user API enforces access and safe account management', {
   skip: !enabled && 'Set an isolated MONGODB_TEST_URI to run MongoDB-backed admin API tests.'
@@ -32,7 +38,11 @@ test('admin user API enforces access and safe account management', {
   }
 
   try {
+    validateDatabaseIsolation(testUri, process.env.MONGODB_URI);
     await mongoose.connect(testUri);
+    assert.equal(mongoose.connection.name.toLowerCase(), testDatabaseName.toLowerCase());
+    assert.notEqual(mongoose.connection.name.toLowerCase(), developmentDatabaseName.toLowerCase());
+    await User.ensureBootstrapAdminIndex();
     await User.init();
     const admin = await createUser('administrator', 'Admin');
     const secondAdmin = await createUser('administrator', 'SecondAdmin');
@@ -72,10 +82,12 @@ test('admin user API enforces access and safe account management', {
           password: 'agent-password-123',
           role: 'support_agent'
         });
+      if (response.body.data?.user?.id) {
+        createdIds.push(new mongoose.Types.ObjectId(response.body.data.user.id));
+      }
       assert.equal(response.status, 201);
       assert.equal(response.body.data.user.role, 'support_agent');
       assert.equal(JSON.stringify(response.body).includes('passwordHash'), false);
-      createdIds.push(new mongoose.Types.ObjectId(response.body.data.user.id));
 
       const forbiddenRole = await request(app)
         .post('/api/admin/users')
@@ -171,10 +183,12 @@ test('admin user API enforces access and safe account management', {
           password: 'public-password-123',
           role: 'administrator'
         });
+      if (response.body.data?.user?.id) {
+        createdIds.push(new mongoose.Types.ObjectId(response.body.data.user.id));
+      }
       assert.equal(response.status, 201);
       assert.equal(response.body.data.user.role, 'employee');
       assert.equal(JSON.stringify(response.body).includes('passwordHash'), false);
-      createdIds.push(new mongoose.Types.ObjectId(response.body.data.user.id));
     });
 
     await t.test('bootstrap marker unique index prevents a second bootstrap account', async () => {
@@ -194,9 +208,12 @@ test('admin user API enforces access and safe account management', {
       }), { code: 11000 });
     });
   } finally {
-    if (createdIds.length && mongoose.connection.readyState === 1) {
-      await User.deleteMany({ _id: { $in: createdIds } });
+    try {
+      if (createdIds.length && mongoose.connection.readyState === 1) {
+        await User.deleteMany({ _id: { $in: createdIds } });
+      }
+    } finally {
+      await mongoose.disconnect();
     }
-    await mongoose.disconnect();
   }
 });

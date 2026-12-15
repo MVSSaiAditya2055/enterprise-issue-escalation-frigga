@@ -44,7 +44,23 @@ const userSchema = new mongoose.Schema({
 // Only the one-time CLI bootstrap may claim this marker; the partial unique index makes concurrent bootstraps race safely.
 userSchema.index(
   { bootstrapAdmin: 1 },
-  { unique: true, partialFilterExpression: { bootstrapAdmin: true } }
+  {
+    name: 'bootstrapAdmin_1',
+    unique: true,
+    partialFilterExpression: { bootstrapAdmin: true }
+  }
 );
+
+// Explicitly ensure only the bootstrap marker index, independent of global autoIndex settings.
+userSchema.statics.ensureBootstrapAdminIndex = function ensureBootstrapAdminIndex() {
+  return this.collection.createIndex(
+    { bootstrapAdmin: 1 },
+    {
+      name: 'bootstrapAdmin_1',
+      unique: true,
+      partialFilterExpression: { bootstrapAdmin: true }
+    }
+  );
+};
 
 module.exports = mongoose.model('User', userSchema);

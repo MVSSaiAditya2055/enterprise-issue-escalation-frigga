@@ -46,6 +46,35 @@ test('registration endpoint returns the standard validation error response', asy
   assert.match(response.body.error.message, /valid email/i);
 });
 
+test('auth endpoints return validation responses for null and array JSON bodies', async () => {
+  const app = createApp();
+  for (const body of [null, [], ['not', 'an', 'object']]) {
+    const registration = await request(app).post('/api/auth/register').send(body);
+    const login = await request(app).post('/api/auth/login').send(body);
+    assert.equal(registration.status, 400);
+    assert.equal(login.status, 400);
+    assert.equal(registration.body.success, false);
+    assert.equal(login.body.success, false);
+  }
+});
+
+test('malformed JSON receives a stable 400 response on auth and admin endpoints', async () => {
+  const app = createApp();
+  for (const endpoint of ['/api/auth/register', '/api/auth/login', '/api/admin/users']) {
+    const response = await request(app)
+      .post(endpoint)
+      .set('Content-Type', 'application/json')
+      .send('{"name":');
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(response.body, {
+      success: false,
+      data: null,
+      error: { message: 'The request body contains invalid JSON.' }
+    });
+  }
+});
+
 test('registration validation rejects short passwords and invalid email addresses', () => {
   assert.match(validateRegistration({ name: 'Employee', email: 'bad-email', password: 'short' }), /valid email/i);
   assert.match(validateRegistration({ name: 'Employee', email: 'person@example.com', password: 'short' }), /password/i);

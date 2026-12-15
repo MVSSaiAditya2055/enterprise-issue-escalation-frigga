@@ -13,7 +13,7 @@ const ROLE_LABELS = {
 
 // Load and manage users through administrator-authorized APIs; backend rules remain the security boundary.
 export default function AdminUsersPage() {
-  const { user, logout } = useAuth();
+  const { user, token, logout } = useAuth();
   const [users, setUsers] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [search, setSearch] = useState('');
@@ -30,7 +30,7 @@ export default function AdminUsersPage() {
     if (roleFilter) params.set('role', roleFilter);
 
     try {
-      const data = await apiRequest(`/admin/users?${params}`);
+      const data = await apiRequest(`/admin/users?${params}`, { token });
       setUsers(data.users);
       setPagination(data.pagination);
     } catch (loadError) {
@@ -38,7 +38,7 @@ export default function AdminUsersPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [roleFilter, search]);
+  }, [roleFilter, search, token]);
 
   useEffect(() => {
     loadUsers();
@@ -49,6 +49,7 @@ export default function AdminUsersPage() {
     setNotice('');
     try {
       await apiRequest(`/admin/users/${target.id}`, {
+        token,
         method: 'PATCH',
         body: JSON.stringify(changes)
       });

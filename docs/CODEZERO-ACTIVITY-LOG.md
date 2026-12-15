@@ -28,7 +28,7 @@
   `/auth/me`, while clearing it after a 401.
 - **CodeZero assistance:** Updated API error status metadata, the auth context
   cleanup condition, focused API-client assertions, and verification notes.
-- **Independent verification:** Ran `npm test -w frontend`, `npm test`, and
+- **CodeZero-run verification:** Ran `npm test -w frontend`, `npm test`, and
   `npm run build -w frontend`; results are recorded in `docs/TESTING.md`.
 - **Outcome:** Response errors carry their HTTP status, network errors do not,
   and only a current mounted lookup returning 401 clears auth. A mounted React
@@ -45,7 +45,58 @@
   tests, and documentation.
 - **Verification status:** CodeZero ran the repository test and build
   commands. The backend admin API suite is conditional on a separate
-  `MONGODB_TEST_URI` and was skipped when it was not configured. Exact
-  outcomes and limitations are in `docs/TESTING.md`.
-- **Developer verification:** Not yet performed; no claim of independent
-  developer verification is made.
+  `MONGODB_TEST_URI` and was skipped in the initial run when it was not
+  configured. The developer later ran it successfully against the isolated
+  test database; see the independent verification report below.
+- **Developer verification:** Completed after implementation; results are
+  summarized below and in `docs/TESTING.md`.
+
+## Phase 2 hardening — validation and database isolation
+
+- **Objective:** Harden null/malformed request validation, bcrypt byte limits,
+  pagination bounds, explicit bootstrap index creation, and test-database
+  isolation without changing Phase 1 or RBAC.
+- **CodeZero assistance:** Added focused validator, malformed-JSON, model-index,
+  and URI-isolation regressions; updated implementation and docs.
+- **CodeZero-run verification:** `npm test` passed 21 backend tests with the
+  MongoDB-backed suite skipped because no isolated `MONGODB_TEST_URI` was
+  configured; `npm test -w frontend` passed 6 tests; and
+  `npm run build -w frontend` completed with 48 modules transformed.
+- **Developer verification:** The developer later ran the full backend suite
+  with isolated MongoDB integration enabled; see the independent report below.
+
+## Administrator UI authentication correction
+
+- **Reported issue and root cause:** Independent browser testing found that
+  administrator login succeeded but the user page received an authentication
+  error. `AdminUsersPage` and `AdminUserForm` omitted the context JWT from
+  their calls to the existing API client.
+- **CodeZero assistance:** Passed the current `AuthContext` token to user-list,
+  user-update, and support-account creation calls; included it in the list
+  callback dependencies; added a bearer-header regression assertion.
+- **CodeZero-run verification:** `npm test` passed 31 backend tests including
+  the isolated MongoDB admin suite; `npm test -w frontend` passed 7 tests;
+  `npm run build -w frontend` succeeded with 48 modules transformed.
+- **Developer independent verification:** The developer confirmed successful
+  admin listing and management after the fix; all manual checks and complete
+  independent command results are listed in `docs/TESTING.md`.
+- **Remaining limitations:** No automated React component integration
+  coverage; existing admin accounts are immutable through the app; backend
+  tests report the Mongoose `new` option deprecation warning.
+
+## Independent Phase 2 verification report
+
+- **Reported by:** Developer, after personally running the Phase 2 checks and
+  browser workflows.
+- **Automated results:** `npm test` — 31 passed, 0 failed, 0 skipped, including
+  isolated MongoDB integration tests; `npm test -w frontend` — 7 passed,
+  0 failed, 0 skipped; `npm run build -w frontend` — successful, 48 modules
+  transformed in 703 ms.
+- **Manual results:** Initial administrator bootstrap with hidden password,
+  duplicate-bootstrap refusal, administrator login and listing, support
+  manager/agent creation, role/status changes, administrator restrictions,
+  dashboards and non-admin denial, bearer-token fix, and blocked login for
+  deactivated accounts were confirmed.
+- **Limitations:** Mongoose deprecation warnings, no automated React
+  component integration tests, and immutable administrator role/status via
+  application APIs remain documented.

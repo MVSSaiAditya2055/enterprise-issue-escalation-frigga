@@ -12,11 +12,11 @@
 | Architecture and security decisions | `docs/DECISIONS.md` | 1/2 - implemented |
 | Backend RBAC and administrator account APIs | `backend/src/middleware/authorizeRoles.js`, `backend/src/routes/adminUserRoutes.js`, `backend/src/controllers/adminUserController.js`, `backend/src/services/adminUserService.js` | 2 - implemented |
 | Initial administrator provisioning | `backend/src/scripts/bootstrapAdmin.js`, `backend/src/models/User.js` | 2 - implemented |
-| Role-aware dashboards and administrator user management | `frontend/src/App.jsx`, `frontend/src/pages/AccessDeniedPage.jsx`, `frontend/src/pages/AdminUsersPage.jsx`, `frontend/src/components/AdminUserForm.jsx` | 2 - implemented |
-| Development and test records | `docs/DEVELOPMENT-LOG.md`, `docs/TESTING.md` | 1 - implemented |
-| CodeZero activity provenance | `docs/CODEZERO-ACTIVITY-LOG.md` | 1 - recorded |
+| Role-aware dashboards, protected admin navigation, and administrator user management | `frontend/src/App.jsx`, `frontend/src/pages/AccessDeniedPage.jsx`, `frontend/src/pages/DashboardPage.jsx`, `frontend/src/pages/AdminUsersPage.jsx`, `frontend/src/components/AdminUserForm.jsx` | 2 - implemented and manually verified |
+| Development and independent test records | `docs/DEVELOPMENT-LOG.md`, `docs/TESTING.md` | 1/2 - current |
+| CodeZero assistance and developer verification record | `docs/CODEZERO-ACTIVITY-LOG.md` | 1/2 - current |
 | Ticket creation, lifecycle, history, and comments | Not created | Planned |
 | Department assignment, workload, and escalation | Not created | Planned |
 | SLA scheduling and notifications | Not created | Planned |
-| Role-specific dashboards, search, and analytics | Not created | Planned |
+| Ticket-driven dashboards, ticket search, and analytics | Not created | Planned |
 | Administration and audit trail | Not created | Planned |

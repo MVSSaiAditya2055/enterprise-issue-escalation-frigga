@@ -12,7 +12,8 @@ function databaseName(uri) {
   if (!['mongodb:', 'mongodb+srv:'].includes(parsed.protocol) || !parsed.hostname) {
     throw new Error('MongoDB test isolation cannot be verified: a valid MongoDB URI is required.');
   }
-  const name = decodeURIComponent(parsed.pathname.replace(/^\/+/, ''));
+  const name = parsed.searchParams.get('dbName')
+    || decodeURIComponent(parsed.pathname.replace(/^\/+/, ''));
   if (!name) throw new Error('MongoDB test isolation cannot be verified: a database name is missing.');
   return name;
 }
@@ -35,5 +36,7 @@ if (testUri) validateDatabaseIsolation(testUri, developmentUri);
 module.exports = {
   enabled: Boolean(testUri),
   testUri,
+  testDatabaseName: testUri ? databaseName(testUri) : null,
+  developmentDatabaseName: developmentUri ? databaseName(developmentUri) : null,
   validateDatabaseIsolation
 };

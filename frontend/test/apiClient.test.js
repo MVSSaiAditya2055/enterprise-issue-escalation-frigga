@@ -18,6 +18,22 @@ test('apiRequest returns data from a successful JSON response', async () => {
   assert.deepEqual(await apiRequest('/health'), { status: 'ok' });
 });
 
+test('apiRequest sends the supplied bearer token to administrator endpoints', async () => {
+  let requestOptions;
+  globalThis.fetch = async (url, options) => {
+    requestOptions = { url, options };
+    return new Response(JSON.stringify({
+      success: true,
+      data: { users: [] },
+      error: null
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  await apiRequest('/admin/users', { token: 'admin-session-token' });
+
+  assert.equal(requestOptions.options.headers.Authorization, 'Bearer admin-session-token');
+});
+
 test('apiRequest preserves a JSON API error message', async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({
     success: false,

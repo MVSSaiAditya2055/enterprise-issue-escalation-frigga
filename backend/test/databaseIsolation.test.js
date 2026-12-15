@@ -28,3 +28,13 @@ test('database isolation accepts an explicitly distinct test database', () => {
     true
   );
 });
+
+test('database isolation honors an explicit dbName URI override', () => {
+  assert.throws(
+    () => validateDatabaseIsolation(
+      'mongodb://localhost/test-path?dbName=development',
+      'mongodb://localhost/development'
+    ),
+    /different from the development database/
+  );
+});

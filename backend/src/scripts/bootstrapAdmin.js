@@ -65,7 +65,7 @@ async function main() {
     if (validationError) throw new Error(validationError);
 
     await connectDatabase();
-    await User.init();
+    await User.ensureBootstrapAdminIndex();
     if (await User.exists({ role: 'administrator' })) {
       throw new Error('An administrator already exists; bootstrap is only for initial setup.');
     }

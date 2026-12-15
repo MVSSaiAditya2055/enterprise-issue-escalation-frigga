@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { apiRequest } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 
 // Provision support accounts through the administrator-only API without exposing credentials after submission.
 export default function AdminUserForm({ onCreated }) {
+  const { token } = useAuth();
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -15,6 +17,7 @@ export default function AdminUserForm({ onCreated }) {
 
     try {
       await apiRequest('/admin/users', {
+        token,
         method: 'POST',
         body: JSON.stringify(values)
       });
