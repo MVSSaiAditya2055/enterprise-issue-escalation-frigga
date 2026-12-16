@@ -2,12 +2,14 @@ const assert = require('node:assert/strict');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const test = require('node:test');
+const AuditLog = require('../src/models/AuditLog');
 const Notification = require('../src/models/Notification');
 const Ticket = require('../src/models/Ticket');
 const User = require('../src/models/User');
 const { createSlaMonitor, scanDueTickets } = require('../src/services/slaMonitorService');
 const { initializeDefaultPolicies } = require('../src/services/slaPolicyService');
 const ticketService = require('../src/services/ticketService');
+const { scanPendingAuditIntents } = require('../src/services/auditService');
 const {
   developmentDatabaseName,
   enabled,
@@ -102,6 +104,7 @@ test('SLA recording handles late responses and resolutions before the monitor ru
     assert.equal(mongoose.connection.name.toLowerCase(), isolatedSlaDatabase.toLowerCase());
     assert.notEqual(mongoose.connection.name.toLowerCase(), developmentDatabaseName.toLowerCase());
     await Ticket.ensureTicketIndexes();
+    await AuditLog.ensureAuditIndexes();
     await User.init();
     await initializeDefaultPolicies();
 
@@ -201,6 +204,21 @@ test('SLA recording handles late responses and resolutions before the monitor ru
       monitoredAfterRepeat.activities.filter((activity) => activity.eventType === 'ticket_escalated').length,
       firstBreachCount
     );
+    const auditDispatch = await scanPendingAuditIntents();
+    assert.ok(auditDispatch.processed >= 4);
+    const systemAuditEvents = await AuditLog.find({ resourceId: monitored.ticketId })
+      .sort({ occurredAt: 1, _id: 1 });
+    assert.deepEqual(
+      systemAuditEvents
+        .filter((event) => event.action.startsWith('sla.'))
+        .map((event) => [event.action, event.actorType]),
+      [
+        ['sla.response_breached', 'system'],
+        ['sla.escalated', 'system'],
+        ['sla.resolution_breached', 'system'],
+        ['sla.escalated', 'system']
+      ]
+    );
     assert.equal(
       await Notification.countDocuments({ ticket: monitored.id, type: 'sla_escalated' }),
       4,
@@ -272,6 +290,10 @@ test('SLA recording handles late responses and resolutions before the monitor ru
     try {
       if (createdTicketIds.length && mongoose.connection.readyState === 1) {
         await Notification.deleteMany({ ticket: { $in: createdTicketIds } });
+        const ticketsForCleanup = await Ticket.find({ _id: { $in: createdTicketIds } }).select('ticketId');
+        if (ticketsForCleanup.length) {
+          await AuditLog.deleteMany({ resourceId: { $in: ticketsForCleanup.map(({ ticketId }) => ticketId) } });
+        }
         await Ticket.deleteMany({ _id: { $in: createdTicketIds } });
       }
       if (createdUserIds.length && mongoose.connection.readyState === 1) {

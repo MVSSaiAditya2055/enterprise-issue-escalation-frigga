@@ -3,6 +3,8 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const AppError = require('../utils/AppError');
 const { validateLogin, validateRegistration } = require('../utils/validation');
+const { createAuditIntent, dispatchUserAuditIntents, recordAuthenticationEvent } = require('../services/auditService');
+const { operationalLogger } = require('../utils/operationalLogger');
 
 // Expose only safe account fields; credential hashes never leave the authentication module.
 function toPublicUser(user) {
@@ -37,12 +39,33 @@ async function register(req, res) {
   }
 
   const passwordHash = await bcrypt.hash(req.body.password, 12);
+  const userId = new User()._id;
   const user = await User.create({
+    _id: userId,
     name: req.body.name.trim(),
     email,
     passwordHash,
-    role: 'employee'
+    role: 'employee',
+    auditIntents: [createAuditIntent({
+      eventKey: `user:${userId.toString()}:registered`,
+      action: 'user.registered',
+      actorType: 'unauthenticated_actor',
+      resourceType: 'user',
+      resourceId: userId,
+      changes: [
+        { field: 'role', previous: null, next: 'employee' },
+        { field: 'isActive', previous: null, next: true }
+      ]
+    })]
   });
+  try {
+    await dispatchUserAuditIntents(user._id);
+  } catch (error) {
+    operationalLogger.error('user_audit_persistence_deferred', error, {
+      resourceType: 'user',
+      resourceId: user._id.toString()
+    });
+  }
 
   return res.status(201).json({
     success: true,
@@ -62,12 +85,18 @@ async function login(req, res) {
     .select('+passwordHash');
   const passwordMatches = user && await bcrypt.compare(req.body.password, user.passwordHash);
   if (!passwordMatches || !user.isActive) {
+    await recordAuthenticationEvent({
+      succeeded: false,
+      reason: 'invalid_credentials_or_inactive'
+    });
     throw new AppError(401, 'Email or password is incorrect.');
   }
 
+  const token = createToken(user);
+  await recordAuthenticationEvent({ succeeded: true, userId: user._id });
   return res.status(200).json({
     success: true,
-    data: { user: toPublicUser(user), token: createToken(user) },
+    data: { user: toPublicUser(user), token },
     error: null
   });
 }

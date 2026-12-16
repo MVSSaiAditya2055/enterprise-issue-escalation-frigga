@@ -94,6 +94,7 @@ export default function AdminSlaPoliciesPage() {
           <Link to="/dashboard">Workspace</Link>
           <Link to="/tickets">Tickets</Link>
           <Link to="/admin/users">User management</Link>
+          <Link to="/admin/audit-logs">Audit log</Link>
           <span>{user.name} · Administrator</span>
           <button className="button button-secondary" onClick={logout}>Sign out</button>
         </nav>

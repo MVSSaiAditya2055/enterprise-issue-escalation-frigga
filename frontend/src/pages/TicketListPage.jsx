@@ -78,7 +78,11 @@ export default function TicketListPage() {
         setPagination(data.pagination);
       })
       .catch((requestError) => {
-        if (active) setError(requestError.message);
+        if (active) {
+          setTickets([]);
+          setPagination({ page, pages: 0, total: 0 });
+          setError(requestError.message);
+        }
       })
       .finally(() => {
         if (active) setIsLoading(false);
@@ -112,6 +116,7 @@ export default function TicketListPage() {
           <NotificationNavLink />
           {user.role === 'administrator' && <Link to="/admin/users">User management</Link>}
           {user.role === 'administrator' && <Link to="/admin/sla-policies">SLA policies</Link>}
+          {user.role === 'administrator' && <Link to="/admin/audit-logs">Audit log</Link>}
           <span>{user.name}</span>
           <button className="button button-secondary" onClick={logout}>Sign out</button>
         </nav>

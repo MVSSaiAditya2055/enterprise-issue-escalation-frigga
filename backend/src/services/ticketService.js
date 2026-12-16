@@ -12,6 +12,7 @@ const {
 const {
   activeResolutionCycle,
   activitiesForBreach,
+  addAuditIntentsToBreachActivities,
   createSlaTracking,
   dueResolutionBreach,
   dueResponseBreach,
@@ -26,6 +27,11 @@ const {
   visibilityFilter
 } = require('../utils/ticketAccess');
 const { currentTicketVersion, ticketVersionFilter } = require('../utils/ticketVersion');
+const { createAuditIntent } = require('../utils/auditEvents');
+const {
+  dispatchTicketAuditIntents
+} = require('./auditService');
+const { operationalLogger } = require('../utils/operationalLogger');
 
 const BASE32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const MAX_ID_ATTEMPTS = 5;
@@ -130,7 +136,16 @@ async function attemptTicketNotificationDispatch(ticketId) {
     await notificationService.dispatchTicketIntents(ticketId);
   } catch (error) {
     // The ticket mutation already committed; leave its intent pending for the dispatcher retry.
-    console.error('Ticket notification delivery deferred:', { ticketId, error });
+    operationalLogger.error('ticket_notification_delivery_deferred', error, { ticketId });
+  }
+}
+
+async function attemptTicketAuditDispatch(ticketId) {
+  try {
+    await dispatchTicketAuditIntents(ticketId);
+  } catch (error) {
+    // The ticket and its audit intent already committed; the periodic dispatcher will retry.
+    operationalLogger.error('ticket_audit_persistence_deferred', error, { ticketId });
   }
 }
 
@@ -147,21 +162,41 @@ async function createTicket(content, user, now = new Date()) {
   if (!policy) throw new AppError(503, 'The SLA policy for this priority is unavailable.');
   for (let attempt = 0; attempt < MAX_ID_ATTEMPTS; attempt += 1) {
     try {
+      const ticketObjectId = new mongoose.Types.ObjectId();
+      const ticketId = generateTicketId();
+      const createdActivity = makeActivity('ticket_created', user, [
+        { field: 'title', previous: null, next: content.title },
+        { field: 'description', previous: null, next: content.description },
+        { field: 'category', previous: null, next: content.category },
+        { field: 'priority', previous: null, next: content.priority },
+        { field: 'status', previous: null, next: 'open' }
+      ], now);
+      createdActivity.auditIntent = createAuditIntent({
+        eventKey: `ticket:${ticketObjectId.toString()}:created`,
+        action: 'ticket.created',
+        actorType: 'authenticated_user',
+        actorId: user._id,
+        resourceType: 'ticket',
+        resourceId: ticketId,
+        occurredAt: now,
+        changedFields: ['title', 'description', 'category', 'priority', 'status'],
+        changes: [
+          { field: 'category', previous: null, next: content.category },
+          { field: 'priority', previous: null, next: content.priority },
+          { field: 'status', previous: null, next: 'open' }
+        ]
+      });
       const ticket = await Ticket.create({
+        _id: ticketObjectId,
         ...content,
-        ticketId: generateTicketId(),
+        ticketId,
         status: 'open',
         createdBy: user._id,
         assignee: null,
         sla: createSlaTracking(policy, now),
-        activities: [makeActivity('ticket_created', user, [
-          { field: 'title', previous: null, next: content.title },
-          { field: 'description', previous: null, next: content.description },
-          { field: 'category', previous: null, next: content.category },
-          { field: 'priority', previous: null, next: content.priority },
-          { field: 'status', previous: null, next: 'open' }
-        ], now)]
+        activities: [createdActivity]
       });
+      await attemptTicketAuditDispatch(ticket._id);
       const populated = await populatedTicketQuery(Ticket.findById(ticket._id));
       return toPublicTicket(populated);
     } catch (error) {
@@ -402,10 +437,22 @@ async function updateTicket(ticketId, content, user, expectedVersion) {
   if (changes.length === 0) return toPublicTicket(ticket);
 
   // SLA commitments stay bound to the creation-time snapshot even if displayed priority changes.
+  const activity = makeActivity('content_updated', user, changes);
+  activity.auditIntent = createAuditIntent({
+    action: 'ticket.content_updated',
+    actorType: 'authenticated_user',
+    actorId: user._id,
+    resourceType: 'ticket',
+    resourceId: ticket.ticketId,
+    occurredAt: activity.occurredAt,
+    changedFields: changes.map(({ field }) => field),
+    changes: changes.filter(({ field }) => ['category', 'priority'].includes(field))
+  });
   const updated = await commitTicketMutation(ticket, user, expectedVersion, {
     set: Object.fromEntries(changes.map(({ field, next }) => [field, next])),
-    events: [makeActivity('content_updated', user, changes)]
+    events: [activity]
   });
+  await attemptTicketAuditDispatch(ticket._id);
   return toPublicTicket(updated);
 }
 
@@ -441,9 +488,24 @@ async function updateTicketStatus(ticketId, nextStatus, user, expectedVersion, n
 
   // Late first responses and resolutions record their SLA breach with the user transition,
   // so a monitor tick cannot miss a breach that happens between scheduled scans.
-  const events = [makeActivity(statusEventType(ticket.status, nextStatus), user, [
+  const statusActivity = makeActivity(statusEventType(ticket.status, nextStatus), user, [
     { field: 'status', previous: ticket.status, next: nextStatus }
-  ], now)];
+  ], now);
+  const statusAction = ticket.status === 'resolved' && nextStatus === 'in_progress'
+    ? 'ticket.reopened'
+    : nextStatus === 'closed'
+      ? 'ticket.closed'
+      : 'ticket.status_changed';
+  statusActivity.auditIntent = createAuditIntent({
+    action: statusAction,
+    actorType: 'authenticated_user',
+    actorId: user._id,
+    resourceType: 'ticket',
+    resourceId: ticket.ticketId,
+    occurredAt: now,
+    changes: [{ field: 'status', previous: ticket.status, next: nextStatus }]
+  });
+  const events = [statusActivity];
   addNotificationIntent(events[0], ticket, {
     type: 'ticket_status_changed',
     message: `Ticket ${ticket.ticketId} status changed to ${nextStatus.replaceAll('_', ' ')}.`,
@@ -464,7 +526,12 @@ async function updateTicketStatus(ticketId, nextStatus, user, expectedVersion, n
         detectedAt: responseBreach.detectedAt
       };
       escalations.push(escalationRecord(responseBreach));
-      const breachEvents = activitiesForBreach(responseBreach);
+      const breachEvents = addAuditIntentsToBreachActivities(
+        activitiesForBreach(responseBreach),
+        ticket,
+        responseBreach,
+        'api'
+      );
       breachEvents[0].notificationIntent = notificationService.createSlaNotificationIntent(
         ticket,
         responseBreach
@@ -488,7 +555,12 @@ async function updateTicketStatus(ticketId, nextStatus, user, expectedVersion, n
           detectedAt: resolutionBreach.detectedAt
         };
         escalations.push(escalationRecord(resolutionBreach));
-        const breachEvents = activitiesForBreach(resolutionBreach);
+        const breachEvents = addAuditIntentsToBreachActivities(
+          activitiesForBreach(resolutionBreach),
+          ticket,
+          resolutionBreach,
+          'api'
+        );
         breachEvents[0].notificationIntent = notificationService.createSlaNotificationIntent(
           ticket,
           resolutionBreach
@@ -519,6 +591,7 @@ async function updateTicketStatus(ticketId, nextStatus, user, expectedVersion, n
     append,
     arrayFilters
   });
+  await attemptTicketAuditDispatch(ticket._id);
   await attemptTicketNotificationDispatch(ticket._id);
   return toPublicTicket(updated);
 }
@@ -561,6 +634,19 @@ async function assignTicket(ticketId, assigneeId, user, expectedVersion) {
     [{ field: 'assignee', previous: previousAssignee, next: nextAssignee }],
     occurredAt
   );
+  assignmentEvent.auditIntent = createAuditIntent({
+    action: previousAssignee ? 'ticket.reassigned' : 'ticket.assigned',
+    actorType: 'authenticated_user',
+    actorId: user._id,
+    resourceType: 'ticket',
+    resourceId: ticket.ticketId,
+    occurredAt,
+    changes: [{
+      field: 'assignee',
+      previous: previousAssignee?.id || null,
+      next: nextAssignee.id
+    }]
+  });
   addNotificationIntent(assignmentEvent, ticket, {
     type: previousAssignee ? 'ticket_reassigned' : 'ticket_assigned',
     message: previousAssignee
@@ -573,12 +659,23 @@ async function assignTicket(ticketId, assigneeId, user, expectedVersion) {
   const set = { assignee: assignee._id };
   if (ticket.status !== 'assigned') {
     set.status = 'assigned';
-    events.push(makeActivity('status_changed', user, [
+    const statusActivity = makeActivity('status_changed', user, [
       { field: 'status', previous: ticket.status, next: 'assigned' }
-    ], occurredAt));
+    ], occurredAt);
+    statusActivity.auditIntent = createAuditIntent({
+      action: 'ticket.status_changed',
+      actorType: 'authenticated_user',
+      actorId: user._id,
+      resourceType: 'ticket',
+      resourceId: ticket.ticketId,
+      occurredAt,
+      changes: [{ field: 'status', previous: ticket.status, next: 'assigned' }]
+    });
+    events.push(statusActivity);
   }
 
   const updated = await commitTicketMutation(ticket, user, expectedVersion, { set, events });
+  await attemptTicketAuditDispatch(ticket._id);
   await attemptTicketNotificationDispatch(ticket._id);
   return toPublicTicket(updated);
 }

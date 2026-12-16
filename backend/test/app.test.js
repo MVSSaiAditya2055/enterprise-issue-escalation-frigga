@@ -15,6 +15,18 @@ test('health endpoint returns the standard success response', async () => {
   });
 });
 
+test('readiness is independent from the unchanged liveness health contract', async () => {
+  const app = createApp({ readiness: () => false });
+  const [health, readiness] = await Promise.all([
+    request(app).get('/api/health'),
+    request(app).get('/api/ready')
+  ]);
+  assert.equal(health.status, 200);
+  assert.deepEqual(health.body.data, { status: 'ok' });
+  assert.equal(readiness.status, 503);
+  assert.deepEqual(readiness.body.data, { status: 'not_ready' });
+});
+
 test('unknown API routes return the standard JSON error response', async () => {
   const response = await request(createApp()).get('/api/unknown');
 

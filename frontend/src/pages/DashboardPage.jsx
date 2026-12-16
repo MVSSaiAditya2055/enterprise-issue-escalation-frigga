@@ -266,6 +266,7 @@ export default function DashboardPage() {
           <NotificationNavLink />
           {user.role === 'administrator' && <Link to="/admin/users">User management</Link>}
           {user.role === 'administrator' && <Link to="/admin/sla-policies">SLA policies</Link>}
+          {user.role === 'administrator' && <Link to="/admin/audit-logs">Audit log</Link>}
           <span>{user.name}</span>
           <button className="button button-secondary" onClick={logout}>Sign out</button>
         </div>

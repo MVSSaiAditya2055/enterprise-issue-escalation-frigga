@@ -36,7 +36,7 @@ async function createUser(req, res) {
 
   return res.status(201).json({
     success: true,
-    data: { user: await adminUserService.createSupportUser(req.body) },
+    data: { user: await adminUserService.createSupportUser(req.body, req.user) },
     error: null
   });
 }
@@ -49,7 +49,7 @@ async function updateUser(req, res) {
 
   return res.status(200).json({
     success: true,
-    data: { user: await adminUserService.updateUser(req.params.userId, req.body) },
+    data: { user: await adminUserService.updateUser(req.params.userId, req.body, req.user) },
     error: null
   });
 }

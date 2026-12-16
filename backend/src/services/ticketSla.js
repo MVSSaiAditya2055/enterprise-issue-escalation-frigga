@@ -1,4 +1,5 @@
 const MINUTE_MS = 60_000;
+const { createAuditIntent } = require('../utils/auditEvents');
 
 function addMinutes(date, minutes) {
   // SLA minutes are elapsed UTC time, not business hours or local wall-clock periods.
@@ -104,6 +105,34 @@ function activitiesForBreach(breach) {
   ];
 }
 
+function addAuditIntentsToBreachActivities(activities, ticket, breach, source = 'sla_monitor') {
+  if (!ticket) return activities;
+  const cycleKey = breach.cycleNumber === null ? 'response' : `resolution-${breach.cycleNumber}`;
+  const common = {
+    actorType: 'system',
+    actorId: null,
+    resourceType: 'ticket',
+    resourceId: ticket.ticketId,
+    occurredAt: breach.detectedAt,
+    source,
+    reason: breach.reason,
+    cycleNumber: breach.cycleNumber,
+    deadlineAt: breach.deadlineAt,
+    detectedAt: breach.detectedAt
+  };
+  activities[0].auditIntent = createAuditIntent({
+    ...common,
+    eventKey: `ticket:${ticket._id}:sla:${cycleKey}:breach`,
+    action: breach.reason === 'response' ? 'sla.response_breached' : 'sla.resolution_breached'
+  });
+  activities[1].auditIntent = createAuditIntent({
+    ...common,
+    eventKey: `ticket:${ticket._id}:sla:${cycleKey}:escalated`,
+    action: 'sla.escalated'
+  });
+  return activities;
+}
+
 function publicSla(sla) {
   if (!sla) return null;
   const snapshot = sla.policySnapshot;
@@ -144,6 +173,7 @@ function publicSla(sla) {
 module.exports = {
   activeResolutionCycle,
   activitiesForBreach,
+  addAuditIntentsToBreachActivities,
   createSlaTracking,
   dueResolutionBreach,
   dueResponseBreach,

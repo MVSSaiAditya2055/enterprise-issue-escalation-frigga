@@ -3,9 +3,12 @@ require('dotenv').config({ path: path.resolve(__dirname, '../../../.env') });
 const readline = require('node:readline/promises');
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const AuditLog = require('../models/AuditLog');
 const User = require('../models/User');
 const connectDatabase = require('../config/database');
 const { validateRegistration } = require('../utils/validation');
+const { createAuditIntent, dispatchUserAuditIntents } = require('../services/auditService');
+const { operationalLogger } = require('../utils/operationalLogger');
 
 // Read the initial password from raw terminal input so it is neither echoed nor accepted as an argument.
 async function promptHidden(promptText) {
@@ -66,19 +69,43 @@ async function main() {
 
     await connectDatabase();
     await User.ensureBootstrapAdminIndex();
+    await User.ensureAuditIntentIndexes();
+    await AuditLog.ensureAuditIndexes();
     if (await User.exists({ role: 'administrator' })) {
       throw new Error('An administrator already exists; bootstrap is only for initial setup.');
     }
 
     const passwordHash = await bcrypt.hash(password, 12);
-    await User.create({
+    const userId = new mongoose.Types.ObjectId();
+    const user = await User.create({
+      _id: userId,
       name: name.trim(),
       email: email.trim().toLowerCase(),
       passwordHash,
       role: 'administrator',
       isActive: true,
-      bootstrapAdmin: true
+      bootstrapAdmin: true,
+      auditIntents: [createAuditIntent({
+        eventKey: `user:${userId.toString()}:bootstrap`,
+        action: 'admin.bootstrap_provisioned',
+        actorType: 'unauthenticated_actor',
+        resourceType: 'user',
+        resourceId: userId,
+        source: 'bootstrap',
+        changes: [
+          { field: 'role', previous: null, next: 'administrator' },
+          { field: 'isActive', previous: null, next: true }
+        ]
+      })]
     });
+    try {
+      await dispatchUserAuditIntents(user._id);
+    } catch (error) {
+      operationalLogger.error('bootstrap_audit_persistence_deferred', error, {
+        resourceType: 'user',
+        resourceId: user._id.toString()
+      });
+    }
     console.log('Initial administrator provisioned successfully.');
   } finally {
     prompt.close();
@@ -87,6 +114,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(`Administrator bootstrap failed: ${error.message}`);
+  operationalLogger.error('administrator_bootstrap_failed', error, { component: 'bootstrap_admin' });
   process.exitCode = 1;
 });

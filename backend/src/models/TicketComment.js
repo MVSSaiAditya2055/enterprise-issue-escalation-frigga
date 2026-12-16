@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const notificationIntentSchema = require('./notificationIntentSchema');
+const auditIntentSchema = require('./auditIntentSchema');
 
 // Keep unbounded conversational growth separate from the ticket's atomic activity history.
 const ticketCommentSchema = new mongoose.Schema({
@@ -34,6 +35,10 @@ const ticketCommentSchema = new mongoose.Schema({
   notificationIntent: {
     type: notificationIntentSchema,
     default: undefined
+  },
+  auditIntent: {
+    type: auditIntentSchema,
+    default: undefined
   }
 }, { versionKey: false });
 
@@ -52,6 +57,13 @@ ticketCommentSchema.index(
     partialFilterExpression: { 'notificationIntent.eventKey': { $type: 'string' } }
   }
 );
+ticketCommentSchema.index(
+  { 'auditIntent.eventKey': 1 },
+  {
+    name: 'ticket_comment_pending_audits',
+    partialFilterExpression: { 'auditIntent.eventKey': { $type: 'string' } }
+  }
+);
 
 ticketCommentSchema.statics.ensureCommentIndexes = async function ensureCommentIndexes() {
   await this.collection.createIndex(
@@ -67,6 +79,13 @@ ticketCommentSchema.statics.ensureCommentIndexes = async function ensureCommentI
     {
       name: 'ticket_comment_pending_notifications',
       partialFilterExpression: { 'notificationIntent.eventKey': { $type: 'string' } }
+    }
+  );
+  await this.collection.createIndex(
+    { 'auditIntent.eventKey': 1 },
+    {
+      name: 'ticket_comment_pending_audits',
+      partialFilterExpression: { 'auditIntent.eventKey': { $type: 'string' } }
     }
   );
 };

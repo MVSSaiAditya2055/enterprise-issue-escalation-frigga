@@ -15,6 +15,16 @@ No request body or authentication required.
 { "success": true, "data": { "status": "ok" }, "error": null }
 ```
 
+### `GET /ready`
+
+No authentication required. Returns **200** with
+`{ "success": true, "data": { "status": "ready" }, "error": null }` after
+required startup initialization and while MongoDB remains connected;
+otherwise returns **503** with
+`{ "success": false, "data": { "status": "not_ready" }, "error": { "message": "The service is not ready." } }`.
+This readiness endpoint does not change the existing `/health` liveness
+response.
+
 ## Authentication
 
 ### `POST /auth/register`
@@ -43,6 +53,11 @@ Requires `Authorization: Bearer <token>`.
 
 **200** returns `{ "user": { "id", "name", "email", "role" } }`.
 **401** is returned when the token is missing, invalid, expired, or its account is inactive.
+
+Successful and unsuccessful login attempts are audited. Failed attempts use a
+generic reason and never store the supplied email/login identifier. Audit
+storage is best-effort for authentication and does not change the existing
+login response if the audit write fails.
 
 ## Administrator user management
 
@@ -102,6 +117,70 @@ application; those attempts return **409**. A missing user returns **404**.
 Successful updates return **200** with the safe user shape. Account activation
 and deactivation take effect immediately for existing tokens because protected
 requests reload the active user from MongoDB.
+
+## Administrator audit logs
+
+These read-only endpoints require an active administrator bearer token.
+Unauthenticated requests return **401** and all other roles receive **403**.
+There are no public audit creation, modification, or deletion routes.
+
+### `GET /admin/audit-logs`
+
+Supports bounded server-side pagination and optional filters: `page`, `limit`,
+`action`, `resourceType`, `actorId`, `resourceId`, `from`, and `to`.
+Pagination defaults to page 1 and 25 records; `limit` is 1–100 and the offset
+cannot exceed 10,000. Dates use inclusive UTC calendar dates in `YYYY-MM-DD`
+form. Results sort newest-first by `(occurredAt, _id)` for a stable order.
+Invalid or unsupported parameters return **400**.
+
+```json
+{
+  "success": true,
+  "data": {
+    "auditRecords": [{
+      "id": "...",
+      "action": "ticket.content_updated",
+      "actorType": "authenticated_user",
+      "actorId": "...",
+      "resourceType": "ticket",
+      "resourceId": "RN-0123456789ABCDEFG",
+      "occurredAt": "...",
+      "outcome": "success",
+      "changes": [{ "field": "priority", "previous": "low", "next": "high" }],
+      "changedFields": ["priority"],
+      "context": {
+        "source": "api",
+        "reason": null,
+        "cycleNumber": null,
+        "deadlineAt": null,
+        "detectedAt": null,
+        "parentResourceType": null,
+        "parentResourceId": null
+      }
+    }],
+    "pagination": { "page": 1, "limit": 25, "total": 1, "pages": 1 }
+  },
+  "error": null
+}
+```
+
+Supported actions are `auth.login.succeeded`, `auth.login.failed`,
+`user.registered`, `admin.user.created`, `admin.user.role_changed`,
+`admin.user.activated`, `admin.user.deactivated`,
+`admin.bootstrap_provisioned`, `ticket.created`,
+`ticket.content_updated`, `ticket.assigned`, `ticket.reassigned`,
+`ticket.status_changed`, `ticket.reopened`, `ticket.closed`,
+`sla.policy_updated`, `sla.response_breached`, `sla.resolution_breached`,
+`sla.escalated`, `comment.public_created`, and
+`comment.internal_note_created`. Resource types are `authentication`, `user`,
+`ticket`, `sla_policy`, and `comment`.
+
+Audit values are allowlisted. Content-change records may show changed field
+names but omit title/description values; comment bodies and internal-note
+content are never copied. Passwords, password hashes, tokens, authorization
+headers, raw failed-login identifiers, request bodies, and environment secrets
+are excluded. System-generated SLA records identify `actorType: "system"` and
+include safe deadline/detection metadata.
 
 ## Initial administrator provisioning
 
@@ -169,7 +248,8 @@ owner-scoped in MongoDB and return **404** for both a missing ticket and
 another employee's ticket. Support agents can view tickets assigned to them
 and tickets they created; their status privileges apply only to tickets
 currently assigned to them. Managers and administrators can access the full
-queue.
+queue. Unsupported authenticated roles fail closed and receive **403** rather
+than an unrestricted ticket scope.
 
 Ticket categories are `account_access`, `hardware`, `software`, `network`, and
 `other`. Priorities are `low`, `medium`, `high`, and `urgent`. Lifecycle
@@ -523,6 +603,39 @@ This intentionally avoids a misleading API error after the primary write has
 committed. There is no external delivery provider, distributed lease, or
 dead-letter queue. Permanent storage failures remain pending and are logged
 for retry; notification records have no automatic expiry policy.
+
+## Audit persistence and operational behavior
+
+Ticket audit intents are embedded in the same version-checked ticket update
+that commits ticket content, assignment, lifecycle, or SLA system events.
+Comment intents are inserted with their comment. User and SLA-policy audit
+intents are included in their conditional source-document updates. The
+dispatcher writes immutable audit records with unique event keys and removes
+only the matching completed intent; a duplicate record insert is treated as
+already complete only after confirming that event key exists. Concurrent
+updates append distinct intents, and cleanup matches the exact event key.
+
+Source changes and their embedded intents are atomic single-document writes.
+Audit records are separate MongoDB documents, so standalone MongoDB cannot
+atomically commit both the primary mutation and its audit record. On audit
+storage failure, a successful primary API mutation remains successful and
+its durable intent is retried by the process-local dispatcher. Authentication
+has no source-document mutation, so its audit write is explicitly best-effort;
+login results are never changed by an audit failure. Audit readers can
+therefore see delayed events during storage or process outages. There is no
+transaction, distributed dispatcher lock, dead-letter queue, or automatic
+audit retention.
+
+On startup, required configuration is validated before connecting; MongoDB,
+required indexes, and default SLA policies must initialize before the HTTP
+server listens. Startup/index failures set a non-zero process exit status
+after bounded cleanup. Structured operational logs contain event names and
+allowlisted metadata, not request payloads or credentials. SIGINT/SIGTERM
+stop new readiness, drain HTTP requests and workers, and close MongoDB within
+a bounded deadline. Background workers do not overlap within one process and
+recover on later scans after logged failures. Multiple application processes
+may scan the same source intents; unique event keys and conditional cleanup
+make duplicate dispatch safe, but scheduling remains process-local.
 
 ## Unknown API endpoints
 

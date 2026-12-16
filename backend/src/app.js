@@ -1,6 +1,7 @@
 const cors = require('cors');
 const express = require('express');
 const authRoutes = require('./routes/authRoutes');
+const auditRoutes = require('./routes/auditRoutes');
 const adminUserRoutes = require('./routes/adminUserRoutes');
 const slaPolicyRoutes = require('./routes/slaPolicyRoutes');
 const ticketRoutes = require('./routes/ticketRoutes');
@@ -8,9 +9,10 @@ const notificationRoutes = require('./routes/notificationRoutes');
 const dashboardRoutes = require('./routes/dashboardRoutes');
 const errorHandler = require('./middleware/errorHandler');
 const AppError = require('./utils/AppError');
+const mongoose = require('mongoose');
 
 // Configure the HTTP application separately from server startup so it can be tested independently.
-function createApp() {
+function createApp({ readiness = () => mongoose.connection.readyState === 1 } = {}) {
   const app = express();
 
   app.use(cors({
@@ -25,7 +27,16 @@ function createApp() {
       error: null
     });
   });
+  app.get('/api/ready', (req, res) => {
+    const ready = readiness();
+    return res.status(ready ? 200 : 503).json({
+      success: ready,
+      data: { status: ready ? 'ready' : 'not_ready' },
+      error: ready ? null : { message: 'The service is not ready.' }
+    });
+  });
   app.use('/api/auth', authRoutes);
+  app.use('/api/admin/audit-logs', auditRoutes);
   app.use('/api/admin/sla-policies', slaPolicyRoutes);
   app.use('/api/admin', adminUserRoutes);
   app.use('/api/tickets', ticketRoutes);

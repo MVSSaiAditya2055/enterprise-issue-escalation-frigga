@@ -7,6 +7,7 @@ const User = require('../models/User');
 const AppError = require('../utils/AppError');
 const { canAccessTicket } = require('../utils/ticketAccess');
 const { NOTIFICATION_TYPES, SUPPORT_ROLES } = require('../utils/notificationTypes');
+const { operationalLogger } = require('../utils/operationalLogger');
 
 function normalizedIds(values = []) {
   return [...new Set(values.filter(Boolean).map((value) => (
@@ -207,7 +208,7 @@ async function processCommentIntent(comment) {
   );
 }
 
-async function scanPendingNotifications(logger = console) {
+async function scanPendingNotifications(logger = operationalLogger) {
   let processed = 0;
   let failed = 0;
   const tickets = Ticket.find({ 'activities.notificationIntent.eventKey': { $type: 'string' } })
@@ -221,10 +222,9 @@ async function scanPendingNotifications(logger = console) {
         processed += 1;
       } catch (error) {
         failed += 1;
-        logger.error('Ticket notification delivery deferred:', {
+        logger.error('ticket_notification_delivery_deferred', error, {
           ticketId: ticket.ticketId,
-          eventKey: activity.notificationIntent.eventKey,
-          error
+          eventKey: activity.notificationIntent.eventKey
         });
       }
     }
@@ -239,17 +239,16 @@ async function scanPendingNotifications(logger = console) {
       processed += 1;
     } catch (error) {
       failed += 1;
-      logger.error('Comment notification delivery deferred:', {
+      logger.error('comment_notification_delivery_deferred', error, {
         commentId: comment.id,
-        eventKey: comment.notificationIntent?.eventKey,
-        error
+        eventKey: comment.notificationIntent?.eventKey
       });
     }
   }
   return { processed, failed };
 }
 
-async function dispatchTicketIntents(ticketId, logger = console) {
+async function dispatchTicketIntents(ticketId, logger = operationalLogger) {
   const ticket = await Ticket.findById(ticketId).select('_id ticketId createdBy assignee activities');
   if (!ticket) return;
   for (const activity of ticket.activities || []) {
@@ -257,22 +256,21 @@ async function dispatchTicketIntents(ticketId, logger = console) {
     try {
       await processTicketIntent(ticket, activity);
     } catch (error) {
-      logger.error('Ticket notification delivery deferred:', {
+      logger.error('ticket_notification_delivery_deferred', error, {
         ticketId: ticket.ticketId,
-        eventKey: activity.notificationIntent.eventKey,
-        error
+        eventKey: activity.notificationIntent.eventKey
       });
     }
   }
 }
 
-async function dispatchCommentIntent(commentId, logger = console) {
+async function dispatchCommentIntent(commentId, logger = operationalLogger) {
   try {
     const comment = await TicketComment.findById(commentId)
       .select('_id ticket author notificationIntent');
     if (comment?.notificationIntent) await processCommentIntent(comment);
   } catch (error) {
-    logger.error('Comment notification delivery deferred:', { commentId, error });
+    logger.error('comment_notification_delivery_deferred', error, { commentId: commentId.toString() });
   }
 }
 

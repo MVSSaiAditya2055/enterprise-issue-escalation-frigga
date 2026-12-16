@@ -20,3 +20,54 @@ Future Phase 7 and subsequent entries will record Copilot implementation activit
 - **Warnings and limitations:** Existing non-blocking Mongoose deprecation warnings remain. Search is substring-based and not accelerated by ordinary B-tree indexes; frontend mounted-component integration tests are not present; list counts/results are separate, non-transactional reads.
 
 Final safety correction: Both ticket and dashboard integration test database cleanup guards were strengthened. The complete backend suite subsequently passed all 64 tests, with zero failures or skips.
+
+## Phase 8 — audit logging and operational reliability
+
+- **Copilot assistance:** Implemented allowlisted immutable audit records and
+  source-document intents; retryable duplicate-safe persistence; an
+  administrator-only filtered audit API and responsive audit page; safe
+  authentication auditing; startup validation, readiness, bounded
+  idempotent shutdown, and structured logging; fail-closed unsupported ticket
+  roles; stale ticket-list error clearing; and the Mongoose return-option
+  correction. Updated cumulative project documentation and added focused
+  regression/integration coverage.
+- **Copilot-run verification:** Backend `npm test` — 77 passed, 0 failed,
+  0 skipped; frontend `npm test` — 28 passed, 0 failed, 0 skipped; frontend
+  `npm run build` — successful, 65 modules transformed in 3.29 seconds;
+  `git diff --check` — passed.
+- **Coverage:** Isolated Mongo-backed tests exercise admin audit access,
+  authentication and user-management events, ticket/comment/policy events,
+  concurrent ticket mutation, safe previous/new values, secret/content
+  exclusion, audit-write failure behavior, retry deduplication, filtered
+  pagination, and system-generated SLA events. Unit tests cover dispatcher
+  recovery/non-overlap, readiness, startup/shutdown cleanup, and unknown-role
+  rejection.
+- **Consistency boundary:** Standalone MongoDB commits source mutations and
+  co-located intents atomically where possible, not the separate final audit
+  record. The process-local dispatcher retries source intents; authentication
+  records are best-effort and do not alter login responses. No transaction,
+  replica set, distributed lock, dead-letter queue, or automatic retention
+  was added.
+- **Independent developer verification:** None reported. Manual browser
+  verification was not performed or claimed; recommended steps are in
+  `docs/TESTING.md`.
+- **Historical attribution:** Phase 8 is recorded under GitHub Copilot Chat.
+  The Phase 1–6 CodeZero records in `docs/CODEZERO-ACTIVITY-LOG.md` remain
+  unchanged.
+
+## Phase 8 - Independent developer verification
+
+- Backend: 77/77 tests passed (11.58 seconds).
+- Frontend: 28/28 tests passed (456.24 ms).
+- Total: 105 tests, zero failures, zero skips.
+- Production build: 65 modules transformed in 1.46 seconds.
+- Manual browser verification covered six scenarios:
+  - Administrator audit interface.
+  - Successful and failed authentication auditing and employee access denial.
+  - Ticket creation, editing, assignment, status transitions and comment auditing.
+  - Audit filtering.
+  - User activation/deactivation and SLA policy update auditing.
+  - Health and readiness endpoints.
+- No blocking functional issues identified during these checks.
+- Independent verification was performed after GitHub Copilot Chat-assisted implementation.
+- Existing CodeZero development records remain unchanged.

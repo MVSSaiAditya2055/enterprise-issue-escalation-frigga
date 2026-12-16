@@ -5,6 +5,9 @@ const AppError = require('../utils/AppError');
 const { ticketFilter } = require('../utils/ticketAccess');
 const notificationService = require('./notificationService');
 const { SUPPORT_ROLES } = require('../utils/notificationTypes');
+const { createAuditIntent } = require('../utils/auditEvents');
+const { dispatchCommentAuditIntent } = require('./auditService');
+const { operationalLogger } = require('../utils/operationalLogger');
 
 function publicComment(comment) {
   return {
@@ -56,6 +59,7 @@ async function createComment(ticketId, user, { content, visibility }) {
   }
 
   const commentId = new mongoose.Types.ObjectId();
+  const createdAt = new Date();
   const recipientIds = visibility === 'public'
     ? [ticket.createdBy, ticket.assignee]
     : [];
@@ -76,10 +80,28 @@ async function createComment(ticketId, user, { content, visibility }) {
     author: user._id,
     content,
     visibility,
-    createdAt: intent.createdAt,
-    notificationIntent: intent
+    createdAt,
+    notificationIntent: intent,
+    auditIntent: createAuditIntent({
+      eventKey: `comment:${commentId.toString()}:audit`,
+      action: visibility === 'internal' ? 'comment.internal_note_created' : 'comment.public_created',
+      actorType: 'authenticated_user',
+      actorId: user._id,
+      resourceType: 'comment',
+      resourceId: commentId,
+      occurredAt: createdAt,
+      source: 'api',
+      parentResourceId: ticket.ticketId
+    })
   });
 
+  try {
+    await dispatchCommentAuditIntent(comment._id);
+  } catch (error) {
+    operationalLogger.error('comment_audit_persistence_deferred', error, {
+      commentId: comment._id.toString()
+    });
+  }
   await notificationService.dispatchCommentIntent(comment._id);
   return publicComment({
     _id: comment._id,

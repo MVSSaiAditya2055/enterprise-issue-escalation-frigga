@@ -71,6 +71,7 @@ export default function AdminUsersPage() {
           <Link to="/tickets">Tickets</Link>
           <Link to="/tickets/new">Create ticket</Link>
           <Link to="/admin/sla-policies">SLA policies</Link>
+          <Link to="/admin/audit-logs">Audit log</Link>
           <span>{user.name} · Administrator</span>
           <button className="button button-secondary" onClick={logout}>Sign out</button>
         </nav>

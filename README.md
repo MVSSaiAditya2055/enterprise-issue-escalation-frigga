@@ -1,10 +1,10 @@
 # ResolveNow Service Desk
 
-ResolveNow is an incrementally developed MERN service desk application. It includes employee registration/login, JWT-protected profile access, backend role-based access control, administrator user management, support account provisioning, ticket creation, assignment, editing, lifecycle management, activity history, configurable SLA policies, automated breach escalation, persistent ticket comments, user-specific in-app notifications, role-specific data dashboards, and server-side ticket search, filtering, sorting, and pagination.
+ResolveNow is an incrementally developed MERN service desk application. It includes employee registration/login, JWT-protected profile access, backend role-based access control, administrator user management, support account provisioning, ticket creation, assignment, editing, lifecycle management, activity history, configurable SLA policies, automated breach escalation, persistent ticket comments, user-specific in-app notifications, role-specific data dashboards, server-side ticket search, filtering, sorting, and pagination, plus administrator-accessible persistent audit records.
 
 The API returns a consistent JSON error response for unknown `/api` endpoints. The frontend displays safe, actionable messages when a request cannot reach the server or receives an invalid response. Profile restoration preserves the saved token on network/server failures and clears it only when the API confirms the session is unauthorized.
 
-Administrators can list and search users, provision support agent/manager accounts, update non-admin roles, and activate/deactivate non-admin accounts. Initial administrator setup uses an interactive CLI; passwords are entered without echo. Existing administrator accounts cannot be demoted or deactivated through the application. Employees see only their own tickets. Support agents see tickets assigned to them and tickets they created; managers and administrators can see the full queue. Managers and administrators assign tickets to active support agents. Version checks reject stale edits, and ticket updates and their backend-generated activity entries are saved atomically in one document.
+Administrators can list and search users, provision support agent/manager accounts, update non-admin roles, and activate/deactivate non-admin accounts. Initial administrator setup uses an interactive CLI; passwords are entered without echo. Existing administrator accounts cannot be demoted or deactivated through the application. Employees see only their own tickets. Support agents see tickets assigned to them and tickets they created; managers and administrators can see the full queue. Unsupported authenticated ticket roles fail closed. Managers and administrators assign tickets to active support agents. Version checks reject stale edits, and ticket updates and their backend-generated activity entries are saved atomically in one document.
 
 The lifecycle is Open, Assigned, In Progress, Pending, Resolved, and Closed; Closed is terminal. Legacy tickets without recorded activity or SLA snapshots remain readable and display no fabricated history. SLA policy deadlines are captured when a ticket is created, use elapsed UTC calendar time, and remain based on that original priority snapshot even if the displayed priority changes later. Pending and reassignment do not pause or reset deadlines. Reopening starts a new resolution cycle while preserving first-response data and prior cycles.
 
@@ -12,7 +12,7 @@ Administrators can configure response and resolution targets for the existing lo
 
 Ticket comments are stored separately from ticket activity history. Employees can add and view public comments on their own tickets; authorized support staff can also create and view internal notes. Closed tickets remain readable but do not accept new comments. Persistent notifications cover assignment/reassignment, status changes, public comments, internal notes, and SLA escalations. The API rechecks current ticket access and account role when listing/counting/reading notifications, so reassigned or role-changed users no longer see stale restricted notices. Internal note text is never included in notifications.
 
-The notification dispatcher starts after database indexes and SLA policy initialization, runs every 30 seconds by default (`NOTIFICATION_DISPATCH_INTERVAL_MS` accepts 1,000–3,600,000 ms), avoids overlapping work in one process, and waits for active work at shutdown. Notification intents are written with their source ticket mutation or comment, uniquely upserted per recipient/event, and removed after successful delivery; failed intents remain retryable. Standalone MongoDB does not provide cross-document transactions, so a comment or ticket mutation can succeed while its notification is delayed until a later retry. The dispatcher is process-local. Ticket search is limited to the public ticket ID, title, and description within the caller's authorized ticket scope. Role-specific dashboard statistics and SLA reports are aggregated from MongoDB records; internal notes are not searched or reported. Full system audit logging, external notification delivery, and ticket deletion are not implemented.
+The notification dispatcher starts after database indexes and SLA policy initialization, runs every 30 seconds by default (`NOTIFICATION_DISPATCH_INTERVAL_MS` accepts 1,000–3,600,000 ms), avoids overlapping work in one process, and waits for active work at shutdown. Notification intents are written with their source ticket mutation or comment, uniquely upserted per recipient/event, and removed after successful delivery; failed intents remain retryable. Standalone MongoDB does not provide cross-document transactions, so a comment or ticket mutation can succeed while its notification is delayed until a later retry. Audit intents use this same source-document pattern where possible, but final audit records are separate documents; authentication audit writes are best-effort. Both dispatchers are process-local. Ticket search is limited to the public ticket ID, title, and description within the caller's authorized ticket scope. Role-specific dashboard statistics and SLA reports are aggregated from MongoDB records; internal notes are not searched or reported. External notification delivery and ticket deletion are not implemented.
 
 ## Requirements
 
@@ -52,4 +52,45 @@ The developer independently verified Phase 4: backend 37/37, frontend 16/16, and
 
 Phase 7 adds role-specific dashboards, SLA obligation analytics, and authorized server-side ticket search and filtering. Pending tickets are included in active counts and also reported as a subset. SLA approaching windows use the final 25% of each captured policy duration, capped at 24 hours; compliance rates include completed obligations only and are unavailable when none are completed. See [docs/API-REFERENCE.md](./docs/API-REFERENCE.md) for precise definitions and [docs/TESTING.md](./docs/TESTING.md) for Phase 7 verification.
 
-Phase 7 GitHub Copilot-run verification: backend 64/64 tests and frontend 26/26 tests passed, with 0 failures or skips; the production build succeeded (63 modules transformed in 1.08 seconds), all three dashboard/ticket endpoint probes returned HTTP 200, and `git diff --check` passed. Independent developer verification subsequently passed all 64 backend and 26 frontend tests, with a successful 63-module build in 981 ms. Manual browser checks passed for all four roles. Existing Mongoose `new` option deprecation warnings remain non-blocking.
+Phase 7 GitHub Copilot-run verification: backend 64/64 tests and frontend 26/26 tests passed, with 0 failures or skips; the production build succeeded (63 modules transformed in 1.08 seconds), all three dashboard/ticket endpoint probes returned HTTP 200, and `git diff --check` passed. Independent developer verification subsequently passed all 64 backend and 26 frontend tests, with a successful 63-module build in 981 ms. Manual browser checks passed for all four roles.
+
+## Phase 8 — audit logging and operational reliability
+
+Administrators can inspect persistent, append-only audit records at
+`/api/admin/audit-logs`. Successful source-document mutations persist an
+allowlisted audit intent atomically with the mutation where a single MongoDB
+document permits it; an in-process bounded dispatcher inserts unique audit
+records and conditionally clears completed intents. Standalone MongoDB cannot
+atomically commit source mutations with separate audit documents, so audit
+visibility can be delayed during failures. Authentication audit persistence
+is best-effort and does not change login responses. Audit records exclude
+credentials, tokens, password hashes, failed-login identifiers, ticket
+descriptions, comment bodies, and internal-note content.
+
+Startup validates required configuration and initializes the database,
+indexes, and default SLA policies before listening. `GET /api/health` retains
+its liveness contract; `GET /api/ready` reports readiness. SIGINT/SIGTERM
+shutdown drains background work and MongoDB with a bounded deadline. These
+are implementation details; Phase 8 automated results and known limitations
+are recorded in [docs/TESTING.md](./docs/TESTING.md). Independent developer and manual browser verification results are recorded below.
+
+Phase 8 Copilot-run verification: backend 77/77 tests, frontend 28/28 tests,
+and the 65-module production build (3.29 seconds) passed; `git diff --check`
+passed.
+
+## Phase 8 - Independent developer verification
+
+- Backend: 77/77 tests passed (11.58 seconds).
+- Frontend: 28/28 tests passed (456.24 ms).
+- Total: 105 tests, zero failures, zero skips.
+- Production build: 65 modules transformed in 1.46 seconds.
+- Manual browser verification covered six scenarios:
+  - Administrator audit interface.
+  - Successful and failed authentication auditing and employee access denial.
+  - Ticket creation, editing, assignment, status transitions and comment auditing.
+  - Audit filtering.
+  - User activation/deactivation and SLA policy update auditing.
+  - Health and readiness endpoints.
+- No blocking functional issues identified during these checks.
+- Independent verification was performed after GitHub Copilot Chat-assisted implementation.
+- Existing CodeZero development records remain unchanged.

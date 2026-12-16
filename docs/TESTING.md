@@ -65,8 +65,9 @@ frontend setup.
   login.
 - No automated React component integration tests or end-to-end browser test
   suite are included.
-- Backend tests emit non-blocking Mongoose deprecation warnings: `new` in
-  `findOneAndUpdate()` is deprecated in favor of `returnDocument: 'after'`.
+- Phase 8 replaces the remaining application `new` option in
+  `findOneAndUpdate()` with `returnDocument: 'after'`; the final Phase 8 test
+  run did not emit this deprecation warning.
 - Existing administrators cannot be demoted/deactivated through the app;
   emergency recovery is an operator procedure. See `docs/DECISIONS.md`.
 
@@ -338,3 +339,77 @@ Multi-page pagination was covered by backend tests, not browser testing.
 No additional Copilot session was used for independent verification.
 
 Final safety correction: Both ticket and dashboard integration test database cleanup guards were strengthened. The complete backend suite subsequently passed all 64 tests, with zero failures or skips.
+
+## Phase 8 verification
+
+| Command/check | Result |
+| --- | --- |
+| `npm test` in `backend` | **Copilot-run:** 77 passed, 0 failed, 0 skipped. MongoDB-backed tests ran against validated isolated test databases. |
+| `npm test` in `frontend` | **Copilot-run:** 28 passed, 0 failed, 0 skipped. |
+| `npm run build` in `frontend` | **Copilot-run:** successful; 65 modules transformed in 3.29 seconds. |
+| `git diff --check` | **Copilot-run:** passed. |
+
+Phase 8 backend coverage verifies administrator-only audit access; successful
+login, failed login, public registration, admin user create/role/activation
+changes, ticket create/content/assignment/reassignment/status/reopen/closure,
+public comments/internal notes, SLA policy updates, and system-generated SLA
+breach/escalation events. Tests assert previous/new values, omission of
+credentials and sensitive text, pending-intent survival after audit insert
+failure, retry deduplication after record insertion but failed intent cleanup,
+safe filters and pagination, deterministic ordering, concurrency conflicts,
+and authentication responses when audit persistence fails. Unit tests cover
+bounded dispatcher processing, no overlap, recovery after failure, environment
+validation, readiness, bounded startup cleanup, idempotent shutdown, and
+unknown-role rejection. Frontend tests verify audit query encoding and labels.
+
+Mongo-backed Phase 8 integration tests validate the configured test URI
+against the development URI, connect to a distinct per-run audit database,
+assert the actual connected database name before cleanup, and do not drop a
+database. Existing ticket/dashboard suites that drop per-run databases verify
+the connected name matches their explicit isolated target and differs from
+the development database before doing so.
+
+### Phase 8 limitations and verification boundary
+
+- Source-document intents and their primary writes are atomic where supported,
+  but standalone MongoDB cannot atomically commit those writes with separate
+  audit records. Successful primary mutations remain successful on audit
+  persistence failure; intents are retried by a process-local dispatcher.
+- Authentication audit writes are best-effort because no source-document
+  mutation exists for an atomic intent. Authentication responses are
+  deliberately unchanged when audit persistence fails.
+- Dispatchers have no cross-process scheduler lease, dead-letter workflow, or
+  automatic audit retention. Unique event keys and conditional cleanup make
+  concurrent attempts idempotent, but audit events can be delayed during
+  outages. Audit count and page queries are not a transactional snapshot.
+- The frontend test runner has no mounted React component/browser integration
+  suite. Independent developer verification and manual browser checks have since been completed, as documented below.
+
+Recommended manual browser checks: sign in as an administrator and confirm
+the audit page loads, action/resource/actor/resource/date filters work, paging
+retains the chosen filters, details show safe prior/next values, and loading,
+empty, and error states render. Confirm audit navigation is absent for the
+employee, support-agent, and support-manager roles, and direct access to
+`/admin/audit-logs` is denied for each. Exercise a ticket update, assignment,
+status transition, user role/status change, comment/internal note, and SLA
+policy edit; verify audit entries without any ticket descriptions, comment
+bodies, internal-note content, credentials, or tokens. Check `/api/health`
+remains live while `/api/ready` changes with database readiness, and send
+SIGINT/SIGTERM during idle and active background processing.
+
+## Phase 8 - Independent developer verification
+
+- Backend: 77/77 tests passed (11.58 seconds).
+- Frontend: 28/28 tests passed (456.24 ms).
+- Total: 105 tests, zero failures, zero skips.
+- Production build: 65 modules transformed in 1.46 seconds.
+- Manual browser verification covered six scenarios:
+  - Administrator audit interface.
+  - Successful and failed authentication auditing and employee access denial.
+  - Ticket creation, editing, assignment, status transitions and comment auditing.
+  - Audit filtering.
+  - User activation/deactivation and SLA policy update auditing.
+  - Health and readiness endpoints.
+- No blocking functional issues identified during these checks.
+- Independent verification was performed after GitHub Copilot Chat-assisted implementation.
+- Existing CodeZero development records remain unchanged.

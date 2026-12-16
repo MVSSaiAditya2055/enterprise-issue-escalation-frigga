@@ -28,3 +28,9 @@ test('invalid authenticated identities fail clearly when building a ticket scope
     /valid MongoDB ObjectId/
   );
 });
+
+test('unknown authenticated roles fail closed for ticket visibility and detail access', () => {
+  const unsupportedUser = { _id: '65f012345678901234567890', role: 'auditor' };
+  assert.throws(() => visibilityFilter(unsupportedUser), { statusCode: 403 });
+  assert.throws(() => aggregationVisibilityFilter(unsupportedUser), { statusCode: 403 });
+});

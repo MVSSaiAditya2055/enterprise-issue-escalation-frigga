@@ -18,7 +18,7 @@ async function updatePolicy(req, res) {
   if (validationError) throw new AppError(400, validationError);
   return res.status(200).json({
     success: true,
-    data: { policy: await slaPolicyService.updatePolicy(req.params.priority, req.body) },
+    data: { policy: await slaPolicyService.updatePolicy(req.params.priority, req.body, req.user) },
     error: null
   });
 }

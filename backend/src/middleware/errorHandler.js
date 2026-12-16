@@ -1,3 +1,5 @@
+const { operationalLogger } = require('../utils/operationalLogger');
+
 // Return one predictable response shape for validation, authentication, and unexpected API errors.
 function errorHandler(error, req, res, next) {
   if (res.headersSent) {
@@ -12,7 +14,7 @@ function errorHandler(error, req, res, next) {
     ? 'The request body contains invalid JSON.'
     : status === 500 ? 'An unexpected server error occurred.' : error.message;
   if (status === 500) {
-    console.error(error);
+    operationalLogger.error('http_unexpected_error', error, { statusCode: status });
   }
 
   return res.status(status).json({

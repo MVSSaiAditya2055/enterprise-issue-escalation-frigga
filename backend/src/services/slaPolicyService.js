@@ -1,5 +1,8 @@
 const SlaPolicy = require('../models/SlaPolicy');
 const AppError = require('../utils/AppError');
+const { createAuditIntent } = require('../utils/auditEvents');
+const { dispatchPolicyAuditIntents } = require('./auditService');
+const { operationalLogger } = require('../utils/operationalLogger');
 
 const DEFAULT_SLA_POLICIES = Object.freeze([
   { priority: 'low', responseTimeMinutes: 1440, resolutionTimeMinutes: 4320 },
@@ -45,7 +48,33 @@ async function listPolicies() {
   return policies.map(toPublicPolicy);
 }
 
-async function updatePolicy(priority, changes) {
+async function updatePolicy(priority, changes, actor) {
+  const currentPolicy = await SlaPolicy.findOne({ priority }).select(
+    '_id priority responseTimeMinutes resolutionTimeMinutes __v'
+  );
+  if (!currentPolicy) throw new AppError(404, 'SLA policy not found.');
+  if ((Number.isSafeInteger(currentPolicy.__v) ? currentPolicy.__v : 0) !== changes.expectedVersion) {
+    throw new AppError(409, 'This SLA policy has changed. Reload it and retry your update.');
+  }
+  const auditIntent = createAuditIntent({
+    action: 'sla.policy_updated',
+    actorType: 'authenticated_user',
+    actorId: actor._id,
+    resourceType: 'sla_policy',
+    resourceId: priority,
+    changes: [
+      {
+        field: 'responseTimeMinutes',
+        previous: currentPolicy.responseTimeMinutes,
+        next: changes.responseTimeMinutes
+      },
+      {
+        field: 'resolutionTimeMinutes',
+        previous: currentPolicy.resolutionTimeMinutes,
+        next: changes.resolutionTimeMinutes
+      }
+    ]
+  });
   const policy = await SlaPolicy.findOneAndUpdate(
     { priority, __v: changes.expectedVersion },
     {
@@ -53,11 +82,22 @@ async function updatePolicy(priority, changes) {
         responseTimeMinutes: changes.responseTimeMinutes,
         resolutionTimeMinutes: changes.resolutionTimeMinutes
       },
-      $inc: { __v: 1 }
+      $inc: { __v: 1 },
+      $push: { auditIntents: auditIntent }
     },
     { returnDocument: 'after', runValidators: true }
   );
-  if (policy) return toPublicPolicy(policy);
+  if (policy) {
+    try {
+      await dispatchPolicyAuditIntents(policy._id);
+    } catch (error) {
+      operationalLogger.error('sla_policy_audit_persistence_deferred', error, {
+        resourceType: 'sla_policy',
+        resourceId: priority
+      });
+    }
+    return toPublicPolicy(policy);
+  }
 
   const existing = await SlaPolicy.exists({ priority });
   if (!existing) throw new AppError(404, 'SLA policy not found.');

@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const auditIntentSchema = require('./auditIntentSchema');
 
 // Public registration always creates an employee; privileged roles are provisioned by administrators later.
 const userSchema = new mongoose.Schema({
@@ -36,6 +37,11 @@ const userSchema = new mongoose.Schema({
     type: Boolean,
     default: false,
     select: false
+  },
+  auditIntents: {
+    type: [auditIntentSchema],
+    default: [],
+    select: false
   }
 }, {
   timestamps: true
@@ -59,6 +65,24 @@ userSchema.statics.ensureBootstrapAdminIndex = function ensureBootstrapAdminInde
       name: 'bootstrapAdmin_1',
       unique: true,
       partialFilterExpression: { bootstrapAdmin: true }
+    }
+  );
+};
+
+userSchema.index(
+  { 'auditIntents.eventKey': 1 },
+  {
+    name: 'user_pending_audits',
+    partialFilterExpression: { 'auditIntents.eventKey': { $type: 'string' } }
+  }
+);
+
+userSchema.statics.ensureAuditIntentIndexes = function ensureAuditIntentIndexes() {
+  return this.collection.createIndex(
+    { 'auditIntents.eventKey': 1 },
+    {
+      name: 'user_pending_audits',
+      partialFilterExpression: { 'auditIntents.eventKey': { $type: 'string' } }
     }
   );
 };

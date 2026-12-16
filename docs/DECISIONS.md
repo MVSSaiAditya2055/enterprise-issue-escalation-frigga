@@ -226,3 +226,54 @@
   are not searched or included in analytics. Breach-ticket counts are
   distinct per ticket even when multiple resolution cycles or escalation
   events exist.
+
+## Phase 8 — audit logging and operational reliability
+
+- **Audit intent and record shape:** Persist immutable, allowlisted audit
+  records with a unique event key, enumerated action/resource types, actor
+  type and optional actor ID, resource ID, server timestamp, outcome, safe
+  before/after values, changed field names, and constrained context. Do not
+  store credentials, password hashes, JWTs, request bodies, raw failed-login
+  identifiers, ticket descriptions, comment bodies, or internal-note text.
+  Content changes expose field names only; role/status/priority/assignee and
+  SLA policy changes may include allowlisted values.
+- **Atomic source intent:** Ticket intents share the existing optimistic
+  version-checked ticket document update; comment intents are inserted with
+  their comment; user and policy intents are appended in their conditional
+  source-document updates. Stable event keys, unique insert-only audit
+  records, duplicate confirmation, and event-key-conditional cleanup make
+  retries safe without overwriting concurrent pending intents. A successful
+  primary write is never reported as failed solely because audit persistence
+  or cleanup failed.
+- **Standalone MongoDB boundary:** A source mutation and its separate audit
+  record cannot be committed together without a transaction. The source
+  intent is durable when co-located with the source write, and a process-local
+  dispatcher eventually retries while the source and database remain
+  available. Authentication has no co-located source mutation; its direct
+  audit insert is best-effort and must not alter login success/failure
+  responses. Delayed or missing authentication audit records are an explicit
+  limitation. No replica set, transaction, distributed lock, external
+  infrastructure, dead-letter queue, or automatic retention is introduced.
+- **Admin audit access:** Expose only paginated, filtered reads to active
+  administrators. Events sort by `(occurredAt desc, _id desc)`; supported
+  query paths have explicit indexes and offset pagination is capped. There
+  are no application create/update/delete endpoints. Counts and record pages
+  are separate MongoDB reads, not a transactional snapshot.
+- **Startup and worker lifecycle:** Validate required environment settings,
+  connect MongoDB, initialize required indexes and seed missing SLA policies
+  before HTTP listen. Startup failures clean up with bounded waits.
+  SIGINT/SIGTERM shutdown is idempotent and bounded; readiness becomes false
+  before draining HTTP work, workers, and the database. Structured logs
+  whitelist safe context and reduce errors to safe metadata. Existing SLA and
+  notification workers remain process-local, non-overlapping, and recover on
+  later runs after transient failures. Across processes, audit event-key
+  uniqueness and conditional cleanup prevent duplicate persisted events, but
+  there is no centralized scheduler.
+- **Security corrections:** Ticket visibility rejects unknown authenticated
+  roles instead of returning an unrestricted filter. Ticket-list request
+  errors clear stale rows and pagination state while existing query
+  cancellation, filtering, and page behavior remain intact. Replace the
+  deprecated Mongoose `new: true` option with `returnDocument: 'after'`.
+- **Health contract:** Preserve `GET /api/health` as liveness. Add
+  `GET /api/ready` as a separate readiness check that requires completed
+  initialization, active server readiness, and an open MongoDB connection.

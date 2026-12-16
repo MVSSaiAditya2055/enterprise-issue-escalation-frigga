@@ -8,13 +8,19 @@ const {
   escalationRecord
 } = require('./ticketSla');
 const { currentTicketVersion, ticketVersionFilter } = require('../utils/ticketVersion');
+const { addAuditIntentsToBreachActivities } = require('./ticketSla');
+const { operationalLogger } = require('../utils/operationalLogger');
 
 const RESPONSE_STATUSES = ['open', 'assigned'];
 const RESOLUTION_STATUSES = ['open', 'assigned', 'in_progress', 'pending'];
 
 async function persistResponseBreach(ticket, breach) {
   // Compare version, status, deadline, and unset breach together so a concurrent response wins cleanly.
-  const activities = activitiesForBreach(breach);
+  const activities = addAuditIntentsToBreachActivities(
+    activitiesForBreach(breach),
+    ticket,
+    breach
+  );
   activities[0].notificationIntent = notificationService.createSlaNotificationIntent(ticket, breach);
   const updated = await Ticket.findOneAndUpdate(
     {
@@ -49,7 +55,11 @@ async function persistResponseBreach(ticket, breach) {
 
 async function persistResolutionBreach(ticket, cycle, breach) {
   // Match the exact still-active cycle; an update/reopen racing this scan invalidates its snapshot.
-  const activities = activitiesForBreach(breach);
+  const activities = addAuditIntentsToBreachActivities(
+    activitiesForBreach(breach),
+    ticket,
+    breach
+  );
   activities[0].notificationIntent = notificationService.createSlaNotificationIntent(ticket, breach);
   const updated = await Ticket.findOneAndUpdate(
     {
@@ -94,7 +104,7 @@ async function attemptNotificationDispatch(ticketId) {
     await notificationService.dispatchTicketIntents(ticketId);
   } catch (error) {
     // Breach persistence is authoritative; the pending activity intent remains retryable.
-    console.error('SLA notification delivery deferred:', { ticketId, error });
+    operationalLogger.error('sla_notification_delivery_deferred', error, { ticketId: ticketId.toString() });
   }
 }
 
@@ -136,7 +146,7 @@ async function scanDueTickets(now) {
 function createSlaMonitor({
   intervalMs,
   clock = () => new Date(),
-  logger = console,
+  logger = operationalLogger,
   scan = scanDueTickets,
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval
@@ -156,7 +166,7 @@ function createSlaMonitor({
     inFlight = Promise.resolve()
       .then(() => scan(new Date(clock())))
       .catch((error) => {
-        logger.error('SLA monitoring run failed:', error);
+        logger.error('sla_monitor_run_failed', error, { component: 'sla_monitor' });
         return { error };
       })
       .finally(() => { inFlight = null; });

@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import AccessDeniedPage from './pages/AccessDeniedPage';
 import AdminSlaPoliciesPage from './pages/AdminSlaPoliciesPage';
+import AdminAuditLogPage from './pages/AdminAuditLogPage';
 import AdminUsersPage from './pages/AdminUsersPage';
 import DashboardPage from './pages/DashboardPage';
 import LoginPage from './pages/LoginPage';
@@ -38,6 +39,10 @@ export default function App() {
       <Route
         path="/admin/users"
         element={<ProtectedRoute allowedRoles={['administrator']}><AdminUsersPage /></ProtectedRoute>}
+      />
+      <Route
+        path="/admin/audit-logs"
+        element={<ProtectedRoute allowedRoles={['administrator']}><AdminAuditLogPage /></ProtectedRoute>}
       />
       <Route
         path="/admin/sla-policies"

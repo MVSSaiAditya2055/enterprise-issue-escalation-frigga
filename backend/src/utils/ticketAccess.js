@@ -1,4 +1,12 @@
 const mongoose = require('mongoose');
+const AppError = require('./AppError');
+
+const TICKET_VISIBILITY_ROLES = new Set([
+  'employee',
+  'support_agent',
+  'support_manager',
+  'administrator'
+]);
 
 function userObjectId(user) {
   const id = user?._id || user?.id;
@@ -11,12 +19,16 @@ function userObjectId(user) {
 
 // Keep ordinary-query and aggregation scopes identical while materializing a BSON ObjectId explicitly.
 function visibilityFilter(user) {
+  if (!user || !TICKET_VISIBILITY_ROLES.has(user.role)) {
+    throw new AppError(403, 'The authenticated role cannot access tickets.');
+  }
   const userId = userObjectId(user);
   if (user.role === 'employee') return { createdBy: userId };
   if (user.role === 'support_agent') {
     return { $or: [{ assignee: userId }, { createdBy: userId }] };
   }
-  return {};
+  if (user.role === 'support_manager' || user.role === 'administrator') return {};
+  throw new AppError(403, 'The authenticated role cannot access tickets.');
 }
 
 function accessFilter(user, access = 'view') {

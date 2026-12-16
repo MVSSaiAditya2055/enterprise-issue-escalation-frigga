@@ -7,6 +7,8 @@ const SLA_PRIORITIES = ['low', 'medium', 'high', 'urgent'];
 const MAX_SLA_DURATION_MINUTES = 525600;
 const TICKET_ID_PATTERN = /^RN-[0-9A-HJKMNP-TV-Z]{16}$/i;
 const USER_ID_PATTERN = /^[a-f\d]{24}$/i;
+const AUDIT_RESOURCE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+const MAX_AUDIT_OFFSET = 10_000;
 
 function isRequestObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -297,6 +299,56 @@ function validateNotificationListQuery(query = {}) {
   return validatePaginationQuery(query, 'Notification-list');
 }
 
+function validateAuditLogQuery(query = {}) {
+  if (!isRequestObject(query)) return 'Audit-log query parameters must be strings.';
+  const allowed = ['page', 'limit', 'action', 'resourceType', 'actorId', 'resourceId', 'from', 'to'];
+  if (Object.keys(query).some((key) => !allowed.includes(key))) {
+    return 'Unsupported audit-log query parameter.';
+  }
+  if (Object.values(query).some((value) => typeof value !== 'string')) {
+    return 'Audit-log query parameters must be strings.';
+  }
+  const paginationError = validatePaginationQuery(
+    Object.fromEntries(Object.entries(query).filter(([key]) => ['page', 'limit'].includes(key))),
+    'Audit-log'
+  );
+  if (paginationError) return paginationError;
+  const page = query.page === undefined ? 1 : Number(query.page);
+  const limit = query.limit === undefined ? 25 : Number(query.limit);
+  if ((page - 1) * limit > MAX_AUDIT_OFFSET) {
+    return `Audit-log pagination offset must not exceed ${MAX_AUDIT_OFFSET}.`;
+  }
+
+  const { AUDIT_ACTIONS, RESOURCE_TYPES } = require('./auditEvents');
+  if (query.action !== undefined && !AUDIT_ACTIONS.includes(query.action)) {
+    return 'A valid audit action is required.';
+  }
+  if (query.resourceType !== undefined && !RESOURCE_TYPES.includes(query.resourceType)) {
+    return 'A valid audit resource type is required.';
+  }
+  if (query.actorId !== undefined && !USER_ID_PATTERN.test(query.actorId)) {
+    return 'actorId must be a valid user ID.';
+  }
+  if (query.resourceId !== undefined && !AUDIT_RESOURCE_ID_PATTERN.test(query.resourceId)) {
+    return 'resourceId must be a valid resource identifier.';
+  }
+  for (const field of ['from', 'to']) {
+    if (query[field] !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(query[field])) {
+      return `${field} must be a UTC date in YYYY-MM-DD format.`;
+    }
+    if (query[field] !== undefined) {
+      const date = new Date(`${query[field]}T00:00:00.000Z`);
+      if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== query[field]) {
+        return `${field} must be a valid UTC date.`;
+      }
+    }
+  }
+  if (query.from && query.to && query.from > query.to) {
+    return 'from must be earlier than or equal to to.';
+  }
+  return null;
+}
+
 function validatePaginationQuery(query, label) {
   if (!isRequestObject(query)) return `${label} query parameters must be strings.`;
   if (Object.keys(query).some((key) => !['page', 'limit'].includes(key))) {
@@ -330,6 +382,7 @@ module.exports = {
   USER_ROLES,
   validateAdminUserCreation,
   validateAdminUserUpdate,
+  validateAuditLogQuery,
   validateCommentCreation,
   validateCommentListQuery,
   validateEligibleAssigneeListQuery,

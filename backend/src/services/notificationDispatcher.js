@@ -1,8 +1,9 @@
 const { scanPendingNotifications } = require('./notificationService');
+const { operationalLogger } = require('../utils/operationalLogger');
 
 function createNotificationDispatcher({
   intervalMs,
-  logger = console,
+  logger = operationalLogger,
   scan = scanPendingNotifications,
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval
@@ -21,7 +22,7 @@ function createNotificationDispatcher({
     inFlight = Promise.resolve()
       .then(() => scan(logger))
       .catch((error) => {
-        logger.error('Notification dispatch run failed:', error);
+        logger.error('notification_dispatch_run_failed', error, { component: 'notification_dispatcher' });
         return { error };
       })
       .finally(() => { inFlight = null; });
