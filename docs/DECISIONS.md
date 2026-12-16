@@ -8,7 +8,7 @@
 - **Authentication:** Hash passwords with bcryptjs (bcrypt algorithm) and issue short-lived JWTs. Password hashes are excluded from normal model queries and never included in API responses.
 - **Implementation language:** Use JavaScript for both Node/Express and React to keep the initial code straightforward and consistent.
 - **Dependency baseline:** Use patched MongoDB and React Router releases; Node.js 20.19+ is required by the selected Mongoose release. The API's development watch mode uses Node's built-in watcher to avoid a separate watcher dependency.
-- **Incremental delivery:** Phase 1 covered foundation and account access; Phase 2 added role/user administration; Phase 3 now provides core ticket operations. Assignment, notifications, SLAs, audit history, and ticket-driven analytics remain later-phase work and are not represented as implemented.
+- **Incremental delivery:** Phase 1 covered foundation and account access; Phase 2 added role/user administration; Phase 3 added core ticket operations; Phase 4 adds ticket assignment and activity history. Notifications, SLAs, escalation, comments, search, analytics, full system audit logging, and ticket deletion remain later-phase work and are not represented as implemented.
 
 ## Phase 2 — role administration
 
@@ -49,3 +49,35 @@
 - **Scope:** Assignment, activity history, SLA, escalation, comments,
   notifications, search, analytics, audit logging, and deletion remain
   explicitly out of scope.
+
+## Phase 4 — assignment and activity history
+
+- **Assignment authority:** Only administrators and support managers may
+  assign/reassign tickets. The chosen assignee must be an active user with the
+  `support_agent` role at assignment time. Deactivated users cannot use
+  existing tokens; managers/admins can reassign their tickets. User and ticket
+  documents are separate, so standalone MongoDB cannot atomically coordinate
+  a simultaneous account deactivation and ticket assignment.
+- **Agent access:** Support agents can view tickets assigned to them and
+  tickets they created. They can edit content on either, but their status
+  transitions require current assignment. Employees remain creator-scoped;
+  managers and administrators retain full ticket visibility.
+- **Lifecycle:** New tickets open unassigned. Assignment makes an active
+  ticket `assigned`; reassignment resets it to `assigned`, including
+  unassigned legacy `in_progress` and `pending` tickets. Agents can advance
+  assigned tickets to in-progress, then pending/resolved, and pending tickets
+  back to in-progress or resolved. Managers/admins can reopen resolved
+  tickets or close them. Closed is terminal.
+- **Atomic history:** Activity is embedded in the ticket document. Each
+  mutation compares the supplied `expectedVersion`, changes ticket fields,
+  appends backend-generated events, and increments Mongoose's `__v` in one
+  conditional single-document update. A stale submission receives **409**;
+  no transaction or replica set is required.
+- **Legacy compatibility:** Missing `__v` is treated as version 0 and matched
+  as either zero or absent during the first mutation. A missing activity array
+  is exposed as empty; no earlier history is invented. Subsequent mutations
+  append only events that actually occur after this phase is deployed.
+- **Indexing and scale:** Keep the existing unique public-ID and listing
+  indexes; add assignee-plus-created-time ordering for agent queue reads.
+  Activity remains embedded for atomicity and simplicity; long-term history
+  growth may require a separately designed retention or archival policy.

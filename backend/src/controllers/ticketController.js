@@ -1,6 +1,8 @@
 const AppError = require('../utils/AppError');
 const {
   validateTicketCreation,
+  validateTicketAssignment,
+  validateEligibleAssigneeListQuery,
   validateTicketId,
   validateTicketListQuery,
   validateTicketStatusUpdate,
@@ -37,6 +39,19 @@ async function listTickets(req, res) {
   });
 }
 
+// Restrict assignee discovery to administrators and managers at the route boundary.
+async function listEligibleAssignees(req, res) {
+  const validationError = validateEligibleAssigneeListQuery(req.query);
+  if (validationError) throw new AppError(400, validationError);
+  const page = req.query.page === undefined ? 1 : Number(req.query.page);
+  const limit = req.query.limit === undefined ? 25 : Number(req.query.limit);
+  return res.status(200).json({
+    success: true,
+    data: await ticketService.listEligibleAssignees({ page, limit }),
+    error: null
+  });
+}
+
 async function getTicket(req, res) {
   const ticketId = validatedTicketId(req.params.ticketId);
   return res.status(200).json({
@@ -50,9 +65,10 @@ async function updateTicket(req, res) {
   const validationError = validateTicketUpdate(req.body);
   if (validationError) throw new AppError(400, validationError);
   const ticketId = validatedTicketId(req.params.ticketId);
+  const { expectedVersion, ...content } = req.body;
   return res.status(200).json({
     success: true,
-    data: { ticket: await ticketService.updateTicket(ticketId, req.body, req.user) },
+    data: { ticket: await ticketService.updateTicket(ticketId, content, req.user, expectedVersion) },
     error: null
   });
 }
@@ -63,9 +79,35 @@ async function updateTicketStatus(req, res) {
   const ticketId = validatedTicketId(req.params.ticketId);
   return res.status(200).json({
     success: true,
-    data: { ticket: await ticketService.updateTicketStatus(ticketId, req.body.status, req.user) },
+    data: { ticket: await ticketService.updateTicketStatus(ticketId, req.body.status, req.user, req.body.expectedVersion) },
     error: null
   });
 }
 
-module.exports = { createTicket, getTicket, listTickets, updateTicket, updateTicketStatus };
+async function assignTicket(req, res) {
+  const validationError = validateTicketAssignment(req.body);
+  if (validationError) throw new AppError(400, validationError);
+  const ticketId = validatedTicketId(req.params.ticketId);
+  return res.status(200).json({
+    success: true,
+    data: {
+      ticket: await ticketService.assignTicket(
+        ticketId,
+        req.body.assigneeId,
+        req.user,
+        req.body.expectedVersion
+      )
+    },
+    error: null
+  });
+}
+
+module.exports = {
+  assignTicket,
+  createTicket,
+  getTicket,
+  listEligibleAssignees,
+  listTickets,
+  updateTicket,
+  updateTicketStatus
+};

@@ -158,3 +158,48 @@
 - **Limitations:** No automated React component integration tests.
   Existing Mongoose deprecation warnings remain non-blocking.
   Closed tickets are terminal under the current business rules.
+
+## Phase 4 — ticket assignment and activity history
+
+- **Objective:** Extend the ticket workflow with controlled assignment,
+  expanded status lifecycle, backend activity history, optimistic concurrency,
+  and role-specific frontend controls without requiring MongoDB transactions.
+- **CodeZero assistance:** Implemented the approved Phase 4 changes on the
+  dedicated `code0/phase-4-ticket-assignment-activity` branch. Added
+  eligible-agent and assignment APIs; support-agent ownership/assignment
+  access rules; lifecycle and history mutations; single-document
+  version-checked updates; legacy record compatibility; responsive assignment,
+  activity, and status UI; focused tests; and cumulative documentation.
+- **Files affected:** Backend ticket model, validation, service, controller,
+  routes, and ticket tests; frontend ticket detail/list pages, styles,
+  activity timeline, transition helper, and tests; README and existing API,
+  feature-map, decision, development, and testing documents.
+- **CodeZero-run verification:** `npm test` passed 37 tests with 0 failures
+  and 0 skips; `npm test -w frontend` passed 16 tests with 0 failures and
+  0 skips; `npm run build -w frontend` succeeded with 55 modules transformed.
+  The backend integration suite used the configured isolated MongoDB test
+  database. Existing Mongoose deprecation warnings remain in the unrelated
+  administrator-management update path.
+- **Outcome:** Ticket state changes and generated history entries share one
+  atomic version-checked document update. Legacy tickets without history or
+  version data remain usable, and closed tickets cannot be reopened.
+- **Verification boundary:** Automated unit/integration tests and production
+  build were run by CodeZero. Manual browser verification had not yet been
+  completed at the time of this entry; subsequent independent developer
+  results are recorded below. No commit, push, or merge was performed.
+
+## Independent Phase 4 developer verification
+
+- **Reported by:** Developer, after independently running the automated
+  checks and completing the browser checklist. This verification is separate
+  from the CodeZero-assisted implementation and CodeZero-run checks above.
+- **Automated results:** `npm test` — 37 passed, 0 failed, 0 skipped;
+  `npm test -w frontend` — 16 passed, 0 failed, 0 skipped;
+  `npm run build -w frontend` — successful, 55 modules transformed in 654 ms.
+- **Manual results:** All 28 checklist checks passed. The developer verified
+  employee creation/editing/ownership/activity, manager assignment and status
+  behavior, assigned-agent access and lifecycle transitions, administrator
+  management/reopening/reassignment, old/new assignee access after
+  reassignment, resolution and terminal closure, and compatibility with Phase
+  3 tickets.
+- **Note:** The existing Mongoose deprecation warning remains non-blocking.

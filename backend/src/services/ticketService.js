@@ -1,5 +1,6 @@
 const { randomBytes } = require('node:crypto');
 const Ticket = require('../models/Ticket');
+const User = require('../models/User');
 const AppError = require('../utils/AppError');
 
 const BASE32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -29,18 +30,33 @@ function isTicketIdDuplicate(error) {
     && (error.keyPattern?.ticketId === 1 || /ticketId_unique|ticketId_1/.test(error.message));
 }
 
-function publicReference(reference) {
+function publicReference(reference, includeActive = false) {
   if (!reference) return null;
   const result = { id: reference.id || reference.toString() };
   if (reference.name) result.name = reference.name;
   if (reference.email) result.email = reference.email;
   if (reference.role) result.role = reference.role;
+  if (includeActive && typeof reference.isActive === 'boolean') result.isActive = reference.isActive;
   return result;
 }
 
-// Expose the ticket contract without leaking unrelated user fields from populated references.
-function toPublicTicket(ticket) {
+function publicActivity(activity) {
   return {
+    id: activity.id || activity._id?.toString(),
+    eventType: activity.eventType,
+    actor: publicReference(activity.actor),
+    occurredAt: activity.occurredAt,
+    changes: (activity.changes || []).map((change) => ({
+      field: change.field,
+      previous: change.previous,
+      next: change.next
+    }))
+  };
+}
+
+// Serialize only the ticket contract and safe user fields; legacy records expose an empty history.
+function toPublicTicket(ticket, { includeActivities = true } = {}) {
+  const result = {
     id: ticket.id,
     ticketId: ticket.ticketId,
     title: ticket.title,
@@ -49,18 +65,57 @@ function toPublicTicket(ticket) {
     priority: ticket.priority,
     status: ticket.status,
     createdBy: publicReference(ticket.createdBy),
-    assignee: publicReference(ticket.assignee),
+    assignee: publicReference(ticket.assignee, true),
     createdAt: ticket.createdAt,
-    updatedAt: ticket.updatedAt
+    updatedAt: ticket.updatedAt,
+    version: Number.isSafeInteger(ticket.__v) ? ticket.__v : 0
   };
+  if (includeActivities) result.activities = (ticket.activities || []).map(publicActivity);
+  return result;
 }
 
-function ownershipFilter(user) {
-  return user.role === 'employee' ? { createdBy: user._id } : {};
+function visibilityFilter(user) {
+  if (user.role === 'employee') return { createdBy: user._id };
+  if (user.role === 'support_agent') {
+    // Agents can see their assigned tickets and tickets they personally created, but no unrelated tickets.
+    return { $or: [{ assignee: user._id }, { createdBy: user._id }] };
+  }
+  return {};
 }
 
-function ticketFilter(ticketId, user) {
-  return { ticketId: ticketId.toUpperCase(), ...ownershipFilter(user) };
+function accessFilter(user, access = 'view') {
+  if (access === 'status' && user.role === 'support_agent') {
+    return { assignee: user._id };
+  }
+  return visibilityFilter(user);
+}
+
+function ticketFilter(ticketId, user, access = 'view') {
+  return { ticketId: ticketId.toUpperCase(), ...accessFilter(user, access) };
+}
+
+function makeActivity(eventType, actor, changes = [], occurredAt = new Date()) {
+  return { eventType, actor: actor._id, occurredAt, changes };
+}
+
+function versionClause(expectedVersion) {
+  // Phase 3 documents normally have __v; match missing versions as zero for legacy documents.
+  if (expectedVersion === 0) {
+    return { $or: [{ __v: 0 }, { __v: { $exists: false } }] };
+  }
+  return { __v: expectedVersion };
+}
+
+function populatedTicketQuery(query) {
+  return query
+    .populate('createdBy', 'name email role')
+    .populate('assignee', 'name email role isActive')
+    .populate('activities.actor', 'name role');
+}
+
+function isCurrentAssignee(ticket, user) {
+  const assigneeId = ticket.assignee?._id || ticket.assignee;
+  return assigneeId && assigneeId.toString() === user._id.toString();
 }
 
 // Retry only a ticketId unique-index collision; unrelated database errors remain visible.
@@ -72,10 +127,17 @@ async function createTicket(content, user) {
         ticketId: generateTicketId(),
         status: 'open',
         createdBy: user._id,
-        assignee: null
+        assignee: null,
+        activities: [makeActivity('ticket_created', user, [
+          { field: 'title', previous: null, next: content.title },
+          { field: 'description', previous: null, next: content.description },
+          { field: 'category', previous: null, next: content.category },
+          { field: 'priority', previous: null, next: content.priority },
+          { field: 'status', previous: null, next: 'open' }
+        ])]
       });
-      await ticket.populate('createdBy', 'name email role');
-      return toPublicTicket(ticket);
+      const populated = await populatedTicketQuery(Ticket.findById(ticket._id));
+      return toPublicTicket(populated);
     } catch (error) {
       if (!isTicketIdDuplicate(error)) throw error;
       if (attempt === MAX_ID_ATTEMPTS - 1) {
@@ -86,81 +148,196 @@ async function createTicket(content, user) {
   throw new AppError(409, 'A unique ticket ID could not be allocated. Please try again.');
 }
 
-// Scope employee reads in the database; staff roles can see the shared ticket queue.
+async function listEligibleAssignees({ page, limit }) {
+  const filter = { role: 'support_agent', isActive: true };
+  const [agents, total] = await Promise.all([
+    User.find(filter)
+      .select('name email role isActive')
+      .sort({ name: 1, _id: 1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+    User.countDocuments(filter)
+  ]);
+  return {
+    agents: agents.map((agent) => publicReference(agent, true)),
+    pagination: { page, limit, total, pages: Math.ceil(total / limit) }
+  };
+}
+
+// Use database-side role scopes: employees see owned tickets, agents see assigned or self-created tickets.
 async function listTickets(user, { page, limit }) {
-  const filter = ownershipFilter(user);
+  const filter = visibilityFilter(user);
   const [tickets, total] = await Promise.all([
     Ticket.find(filter)
+      .select('-activities')
       .sort({ createdAt: -1, _id: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
       .populate('createdBy', 'name email role')
-      .populate('assignee', 'name email role'),
+      .populate('assignee', 'name email role isActive'),
     Ticket.countDocuments(filter)
   ]);
   return {
-    tickets: tickets.map(toPublicTicket),
+    tickets: tickets.map((ticket) => toPublicTicket(ticket, { includeActivities: false })),
     pagination: { page, limit, total, pages: Math.ceil(total / limit) }
   };
 }
 
 async function getTicket(ticketId, user) {
-  const ticket = await Ticket.findOne(ticketFilter(ticketId, user))
-    .populate('createdBy', 'name email role')
-    .populate('assignee', 'name email role');
+  const ticket = await populatedTicketQuery(Ticket.findOne(ticketFilter(ticketId, user)));
   if (!ticket) throw new AppError(404, 'Ticket not found.');
   return toPublicTicket(ticket);
 }
 
-// Apply only editable ticket content, using the same ownership predicate as detail reads.
-async function updateTicket(ticketId, content, user) {
-  const ticket = await Ticket.findOneAndUpdate(
-    ticketFilter(ticketId, user),
-    { $set: content },
-    { new: true, runValidators: true }
-  )
-    .populate('createdBy', 'name email role')
-    .populate('assignee', 'name email role');
+async function readTicketForMutation(ticketId, user) {
+  const ticket = await populatedTicketQuery(Ticket.findOne(ticketFilter(ticketId, user)));
   if (!ticket) throw new AppError(404, 'Ticket not found.');
-  return toPublicTicket(ticket);
+  return ticket;
 }
 
-function permittedPreviousStatuses(user, nextStatus) {
-  if (nextStatus === 'in_progress') {
-    return user.role === 'support_agent'
-      ? ['open']
-      : ['open', 'resolved'];
+function checkExpectedVersion(ticket, expectedVersion) {
+  const currentVersion = Number.isSafeInteger(ticket.__v) ? ticket.__v : 0;
+  if (currentVersion !== expectedVersion) {
+    throw new AppError(409, 'This ticket has changed. Reload it and retry your update.');
   }
-  if (nextStatus === 'resolved') return ['in_progress'];
-  if (nextStatus === 'closed' && user.role !== 'support_agent') return ['resolved'];
+}
+
+// Commit business fields and their history entries together under an optimistic version check.
+async function commitTicketMutation(ticket, user, expectedVersion, { set = {}, events = [] }) {
+  const clauses = [
+    { _id: ticket._id },
+    accessFilter(user),
+    versionClause(expectedVersion)
+  ];
+  const updated = await populatedTicketQuery(Ticket.findOneAndUpdate(
+    { $and: clauses },
+    {
+      $set: set,
+      $push: { activities: { $each: events } },
+      $inc: { __v: 1 }
+    },
+    { returnDocument: 'after', runValidators: true }
+  ));
+  if (!updated) {
+    throw new AppError(409, 'This ticket has changed. Reload it and retry your update.');
+  }
+  return updated;
+}
+
+// Content updates accept only validated fields and log only actual field changes.
+async function updateTicket(ticketId, content, user, expectedVersion) {
+  const ticket = await readTicketForMutation(ticketId, user);
+  checkExpectedVersion(ticket, expectedVersion);
+
+  const editableFields = ['title', 'description', 'category', 'priority'];
+  const changes = editableFields
+    .filter((field) => Object.hasOwn(content, field) && content[field] !== ticket[field])
+    .map((field) => ({ field, previous: ticket[field], next: content[field] }));
+  if (changes.length === 0) return toPublicTicket(ticket);
+
+  const updated = await commitTicketMutation(ticket, user, expectedVersion, {
+    set: Object.fromEntries(changes.map(({ field, next }) => [field, next])),
+    events: [makeActivity('content_updated', user, changes)]
+  });
+  return toPublicTicket(updated);
+}
+
+function eligibleStatusTargets(user, ticket) {
+  const currentStatus = ticket.status;
+  const assignedToAgent = user.role === 'support_agent' && isCurrentAssignee(ticket, user);
+  if (user.role === 'support_agent' && !assignedToAgent) return [];
+
+  if (currentStatus === 'assigned') return ['in_progress'];
+  if (currentStatus === 'in_progress') return ['pending', 'resolved'];
+  if (currentStatus === 'pending') return ['in_progress', 'resolved'];
+  if (currentStatus === 'resolved' && user.role !== 'support_agent') {
+    return ['in_progress', 'closed'];
+  }
   return [];
 }
 
-// Use a conditional update so concurrent status changes cannot overwrite a stale transition.
-async function updateTicketStatus(ticketId, nextStatus, user) {
-  const previousStatuses = permittedPreviousStatuses(user, nextStatus);
-  const filter = {
-    ...ticketFilter(ticketId, user),
-    status: { $in: previousStatuses }
-  };
-  const ticket = await Ticket.findOneAndUpdate(
-    filter,
-    { $set: { status: nextStatus } },
-    { new: true, runValidators: true }
-  )
-    .populate('createdBy', 'name email role')
-    .populate('assignee', 'name email role');
-  if (ticket) return toPublicTicket(ticket);
+function statusEventType(previous, next) {
+  if (previous === 'resolved' && next === 'in_progress') return 'reopened';
+  if (next === 'closed') return 'closed';
+  return 'status_changed';
+}
 
-  const existing = await Ticket.findOne(ticketFilter(ticketId, user)).select('_id');
-  if (!existing) throw new AppError(404, 'Ticket not found.');
-  throw new AppError(409, 'The ticket status changed or this transition is not permitted.');
+async function updateTicketStatus(ticketId, nextStatus, user, expectedVersion) {
+  const ticket = await readTicketForMutation(ticketId, user);
+  if (user.role === 'support_agent' && !isCurrentAssignee(ticket, user)) {
+    throw new AppError(403, 'Only the assigned support agent can change this ticket status.');
+  }
+  checkExpectedVersion(ticket, expectedVersion);
+  if (!eligibleStatusTargets(user, ticket).includes(nextStatus)) {
+    throw new AppError(409, 'The ticket status transition is not permitted.');
+  }
+
+  const event = makeActivity(statusEventType(ticket.status, nextStatus), user, [
+    { field: 'status', previous: ticket.status, next: nextStatus }
+  ]);
+  const updated = await commitTicketMutation(ticket, user, expectedVersion, {
+    set: { status: nextStatus },
+    events: [event]
+  });
+  return toPublicTicket(updated);
+}
+
+function assigneeSnapshot(assignee) {
+  return {
+    id: assignee.id,
+    name: assignee.name,
+    email: assignee.email,
+    role: assignee.role,
+    isActive: assignee.isActive
+  };
+}
+
+async function assignTicket(ticketId, assigneeId, user, expectedVersion) {
+  const ticket = await readTicketForMutation(ticketId, user);
+  checkExpectedVersion(ticket, expectedVersion);
+  if (ticket.status === 'closed' || ticket.status === 'resolved') {
+    throw new AppError(409, 'Reopen a resolved ticket before assigning it; closed tickets cannot be assigned.');
+  }
+
+  const assignee = await User.findOne({
+    _id: assigneeId,
+    role: 'support_agent',
+    isActive: true
+  }).select('name email role isActive');
+  if (!assignee) {
+    throw new AppError(409, 'The selected assignee is not an active support agent.');
+  }
+  if (ticket.assignee?._id?.toString() === assignee._id.toString()) {
+    throw new AppError(409, 'The ticket is already assigned to this support agent.');
+  }
+
+  const previousAssignee = ticket.assignee ? assigneeSnapshot(ticket.assignee) : null;
+  const nextAssignee = assigneeSnapshot(assignee);
+  const occurredAt = new Date();
+  const events = [makeActivity(
+    previousAssignee ? 'reassigned' : 'assigned',
+    user,
+    [{ field: 'assignee', previous: previousAssignee, next: nextAssignee }],
+    occurredAt
+  )];
+  const set = { assignee: assignee._id };
+  if (ticket.status !== 'assigned') {
+    set.status = 'assigned';
+    events.push(makeActivity('status_changed', user, [
+      { field: 'status', previous: ticket.status, next: 'assigned' }
+    ], occurredAt));
+  }
+
+  const updated = await commitTicketMutation(ticket, user, expectedVersion, { set, events });
+  return toPublicTicket(updated);
 }
 
 module.exports = {
+  assignTicket,
   createTicket,
   generateTicketId,
   getTicket,
+  listEligibleAssignees,
   listTickets,
   toPublicTicket,
   updateTicket,

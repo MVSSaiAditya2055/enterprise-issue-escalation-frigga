@@ -16,11 +16,12 @@
 | Development and independent test records | `docs/DEVELOPMENT-LOG.md`, `docs/TESTING.md` | 1/2 - current |
 | CodeZero assistance and developer verification record | `docs/CODEZERO-ACTIVITY-LOG.md` | 1/2 - current |
 | Ticket schema, unique public IDs, and MongoDB indexes | `backend/src/models/Ticket.js`, `backend/src/server.js`, `backend/src/services/ticketService.js` | 3 - implemented |
-| Authenticated ticket API, role/ownership policies, validation, and status transitions | `backend/src/routes/ticketRoutes.js`, `backend/src/controllers/ticketController.js`, `backend/src/services/ticketService.js`, `backend/src/utils/validation.js` | 3 - implemented |
-| Ticket backend validation and isolated MongoDB integration coverage | `backend/test/ticketValidation.test.js`, `backend/test/tickets.test.js` | 3 - implemented |
-| Authenticated responsive ticket list, create, detail, edit, and status UI | `frontend/src/App.jsx`, `frontend/src/pages/TicketListPage.jsx`, `frontend/src/pages/TicketCreatePage.jsx`, `frontend/src/pages/TicketDetailPage.jsx`, `frontend/src/components/TicketForm.jsx`, `frontend/src/styles.css` | 3 - implemented |
-| Ticket API bearer-token regression | `frontend/test/apiClient.test.js` | 3 - implemented |
+| Authenticated ticket API, role/ownership policies, validation, and lifecycle transitions | `backend/src/routes/ticketRoutes.js`, `backend/src/controllers/ticketController.js`, `backend/src/services/ticketService.js`, `backend/src/utils/validation.js` | 3/4 - implemented |
+| Ticket assignment eligibility, version concurrency, backend activity history, and legacy compatibility | `backend/src/models/Ticket.js`, `backend/src/services/ticketService.js`, `backend/test/tickets.test.js` | 4 - implemented; independently verified |
+| Ticket backend validation and isolated MongoDB integration coverage | `backend/test/ticketValidation.test.js`, `backend/test/tickets.test.js` | 3/4 - implemented; Phase 4 independently verified |
+| Authenticated responsive ticket list, create, detail, edit, assignment, lifecycle, and activity UI | `frontend/src/pages/TicketListPage.jsx`, `frontend/src/pages/TicketCreatePage.jsx`, `frontend/src/pages/TicketDetailPage.jsx`, `frontend/src/components/TicketForm.jsx`, `frontend/src/components/TicketActivityTimeline.jsx`, `frontend/src/utils/ticketTransitions.js`, `frontend/src/styles.css` | 3/4 - implemented; Phase 4 independently verified |
+| Ticket API bearer-token and role-transition regressions | `frontend/test/apiClient.test.js`, `frontend/test/ticketTransitions.test.js`, `frontend/test/ticketStatus.test.js` | 3/4 - implemented; Phase 4 independently verified |
 | Department assignment, workload, and escalation | Not created | Planned |
 | SLA scheduling and notifications | Not created | Planned |
 | Ticket-driven dashboards, ticket search, and analytics | Not created | Planned |
-| Ticket activity history, comments, audit trail, and deletion | Not created | Planned |
+| SLA monitoring, escalation, comments, notifications, advanced search, analytics, full system audit logging, and ticket deletion | Not created | Planned |

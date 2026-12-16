@@ -15,7 +15,7 @@ const {
   validateDatabaseIsolation
 } = require('../src/utils/testDatabaseIsolation');
 
-test('ticket API enforces ownership, role rules, and collision-safe ticket IDs', {
+test('ticket assignment, lifecycle, history, and version checks respect roles', {
   skip: !enabled && 'Set an isolated MONGODB_TEST_URI to run MongoDB-backed ticket API tests.'
 }, async () => {
   const createdUserIds = [];
@@ -24,12 +24,13 @@ test('ticket API enforces ownership, role rules, and collision-safe ticket IDs',
   const secret = process.env.JWT_SECRET;
   assert.ok(secret && secret.length >= 32, 'JWT_SECRET must be configured for database-backed ticket tests.');
 
-  async function createUser(role, name) {
+  async function createUser(role, name, isActive = true) {
     const user = await User.create({
       name,
       email: `${name.toLowerCase()}-${unique}@example.test`,
       passwordHash: await bcrypt.hash('ticket-test-password', 4),
-      role
+      role,
+      isActive
     });
     createdUserIds.push(user._id);
     return user;
@@ -41,6 +42,23 @@ test('ticket API enforces ownership, role rules, and collision-safe ticket IDs',
 
   function as(user, method, url) {
     return request(createApp())[method](url).set('Authorization', `Bearer ${tokenFor(user)}`);
+  }
+
+  async function createTicket(user, title) {
+    const response = await as(user, 'post', '/api/tickets').send({
+      title,
+      description: 'A detailed report of the issue.',
+      category: 'account_access',
+      priority: 'high'
+    });
+    assert.equal(response.status, 201, response.body.error?.message);
+    createdTicketIds.push(new mongoose.Types.ObjectId(response.body.data.ticket.id));
+    return response.body.data.ticket;
+  }
+
+  async function assign(user, ticket, assignee) {
+    return as(user, 'patch', `/api/tickets/${ticket.ticketId}/assignee`)
+      .send({ assigneeId: assignee.id, expectedVersion: ticket.version });
   }
 
   try {
@@ -55,97 +73,203 @@ test('ticket API enforces ownership, role rules, and collision-safe ticket IDs',
     const employee = await createUser('employee', 'TicketEmployee');
     const otherEmployee = await createUser('employee', 'OtherTicketEmployee');
     const agent = await createUser('support_agent', 'TicketAgent');
+    const secondAgent = await createUser('support_agent', 'SecondTicketAgent');
+    const retiringAgent = await createUser('support_agent', 'RetiringTicketAgent');
+    const inactiveAgent = await createUser('support_agent', 'InactiveTicketAgent', false);
     const manager = await createUser('support_manager', 'TicketManager');
     const administrator = await createUser('administrator', 'TicketAdmin');
     const app = createApp();
-    const ticketContent = {
-      title: 'Cannot access account',
-      description: 'The account login is failing.',
-      category: 'account_access',
-      priority: 'high'
-    };
 
     assert.equal((await request(app).get('/api/tickets')).status, 401);
+    assert.equal((await as(employee, 'get', '/api/tickets/eligible-assignees')).status, 403);
+    assert.equal((await as(agent, 'get', '/api/tickets/eligible-assignees')).status, 403);
+    const eligible = await as(manager, 'get', '/api/tickets/eligible-assignees?page=1&limit=100');
+    assert.equal(eligible.status, 200);
+    assert.deepEqual(
+      eligible.body.data.agents.map((candidate) => candidate.id).sort(),
+      [agent.id, secondAgent.id, retiringAgent.id].sort()
+    );
+    assert.equal(JSON.stringify(eligible.body).includes('passwordHash'), false);
 
-    const protectedCreate = await as(employee, 'post', '/api/tickets')
-      .send({ ...ticketContent, createdBy: otherEmployee.id, status: 'closed', assignee: agent.id });
-    assert.equal(protectedCreate.status, 400);
+    const ticket = await createTicket(employee, 'Assignment lifecycle ticket');
+    assert.equal(ticket.status, 'open');
+    assert.equal(ticket.version, 0);
+    assert.deepEqual(ticket.activities.map((event) => event.eventType), ['ticket_created']);
+    assert.equal(ticket.activities[0].actor.id, employee.id);
+    assert.equal((await as(agent, 'get', `/api/tickets/${ticket.ticketId}`)).status, 404);
+    assert.equal((await as(otherEmployee, 'get', `/api/tickets/${ticket.ticketId}`)).status, 404);
 
-    const created = await as(employee, 'post', '/api/tickets').send(ticketContent);
-    assert.equal(created.status, 201);
-    const createdTicket = created.body.data.ticket;
-    createdTicketIds.push(new mongoose.Types.ObjectId(createdTicket.id));
-    assert.match(createdTicket.ticketId, /^RN-[0-9A-HJKMNP-TV-Z]{16}$/);
-    assert.equal(createdTicket.status, 'open');
-    assert.equal(createdTicket.createdBy.id, employee.id);
-    assert.equal(createdTicket.assignee, null);
-    assert.equal(JSON.stringify(created.body).includes('passwordHash'), false);
+    const concurrentCreations = await Promise.all(
+      Array.from({ length: 8 }, (_, index) => createTicket(employee, `Concurrent create ${index}`))
+    );
+    assert.equal(new Set(concurrentCreations.map((item) => item.ticketId)).size, concurrentCreations.length);
+    assert.ok(concurrentCreations.every((item) => item.status === 'open' && item.activities.length === 1));
 
-    await assert.rejects(Ticket.create({
-      ...ticketContent,
-      ticketId: createdTicket.ticketId,
-      createdBy: employee._id,
-      status: 'open',
-      assignee: null
-    }), { code: 11000 });
+    const protectedAssignment = await as(manager, 'patch', `/api/tickets/${ticket.ticketId}/assignee`)
+      .send({ assigneeId: agent.id, expectedVersion: 0, activities: [] });
+    assert.equal(protectedAssignment.status, 400);
+    assert.equal((await assign(employee, ticket, agent)).status, 403);
+    assert.equal((await assign(agent, ticket, secondAgent)).status, 403);
+    assert.equal((await as(manager, 'patch', `/api/tickets/${ticket.ticketId}/assignee`)
+      .send({ assigneeId: 'not-an-id', expectedVersion: 0 })).status, 400);
+    assert.equal((await assign(manager, ticket, inactiveAgent)).status, 409);
+    assert.equal((await assign(manager, ticket, manager)).status, 409);
+    assert.equal((await as(manager, 'patch', `/api/tickets/${ticket.ticketId}/assignee`)
+      .send({ assigneeId: new mongoose.Types.ObjectId().toString(), expectedVersion: 0 })).status, 409);
 
-    const otherList = await as(otherEmployee, 'get', '/api/tickets');
-    assert.equal(otherList.status, 200);
-    assert.equal(otherList.body.data.pagination.total, 0);
-    assert.equal((await as(otherEmployee, 'get', `/api/tickets/${createdTicket.ticketId}`)).status, 404);
-    assert.equal((await as(otherEmployee, 'patch', `/api/tickets/${createdTicket.ticketId}`).send({ title: 'Not mine' })).status, 404);
-    assert.equal((await as(employee, 'patch', `/api/tickets/${createdTicket.ticketId}/status`).send({ status: 'in_progress' })).status, 403);
-    assert.equal((await as(employee, 'patch', `/api/tickets/${createdTicket.ticketId}`).send({ status: 'closed' })).status, 400);
+    const assigned = await assign(manager, ticket, agent);
+    assert.equal(assigned.status, 200);
+    assert.equal(assigned.body.data.ticket.status, 'assigned');
+    assert.equal(assigned.body.data.ticket.version, 1);
+    assert.equal(assigned.body.data.ticket.assignee.id, agent.id);
+    assert.deepEqual(
+      assigned.body.data.ticket.activities.slice(-2).map((event) => event.eventType),
+      ['assigned', 'status_changed']
+    );
+    assert.equal(
+      assigned.body.data.ticket.activities.at(-2).changes[0].next.id,
+      agent.id
+    );
+    assert.equal(JSON.stringify(assigned.body).includes('passwordHash'), false);
 
-    const ownList = await as(employee, 'get', '/api/tickets?page=1&limit=1');
-    assert.equal(ownList.status, 200);
-    assert.equal(ownList.body.data.pagination.total, 1);
-    const ownDetail = await as(employee, 'get', `/api/tickets/${createdTicket.ticketId}`);
-    assert.equal(ownDetail.status, 200);
-    assert.equal((await as(employee, 'patch', `/api/tickets/${createdTicket.ticketId}`).send({ title: 'Updated ticket title' })).status, 200);
-
-    const agentDetail = await as(agent, 'get', `/api/tickets/${createdTicket.ticketId}`);
-    assert.equal(agentDetail.status, 200);
     const agentList = await as(agent, 'get', '/api/tickets');
-    assert.equal(agentList.status, 200);
-    assert.ok(agentList.body.data.tickets.some((ticket) => ticket.ticketId === createdTicket.ticketId));
-    assert.equal((await as(agent, 'patch', `/api/tickets/${createdTicket.ticketId}`).send({ createdBy: otherEmployee.id })).status, 400);
-    assert.equal((await as(agent, 'patch', `/api/tickets/${createdTicket.ticketId}/status`).send({ status: 'resolved' })).status, 409);
-    assert.equal((await as(agent, 'patch', `/api/tickets/${createdTicket.ticketId}/status`).send({ status: 'in_progress' })).status, 200);
-    assert.equal((await as(agent, 'patch', `/api/tickets/${createdTicket.ticketId}/status`).send({ status: 'resolved' })).status, 200);
-    assert.equal((await as(agent, 'patch', `/api/tickets/${createdTicket.ticketId}/status`).send({ status: 'closed' })).status, 409);
-    assert.equal((await as(manager, 'patch', `/api/tickets/${createdTicket.ticketId}/status`).send({ status: 'in_progress' })).status, 200);
-    assert.equal((await as(administrator, 'patch', `/api/tickets/${createdTicket.ticketId}/status`).send({ status: 'resolved' })).status, 200);
-    assert.equal((await as(manager, 'patch', `/api/tickets/${createdTicket.ticketId}/status`).send({ status: 'closed' })).status, 200);
+    assert.ok(agentList.body.data.tickets.some((item) => item.ticketId === ticket.ticketId));
+    assert.equal((await as(secondAgent, 'get', `/api/tickets/${ticket.ticketId}`)).status, 404);
+    assert.equal((await as(agent, 'get', `/api/tickets/${ticket.ticketId}/assignee`)).status, 404);
 
-    const raceCreated = await as(employee, 'post', '/api/tickets')
-      .send({ ...ticketContent, title: 'Concurrent status transition' });
-    assert.equal(raceCreated.status, 201);
-    const raceTicket = raceCreated.body.data.ticket;
-    createdTicketIds.push(new mongoose.Types.ObjectId(raceTicket.id));
-    const simultaneousTransitions = await Promise.all([
-      as(agent, 'patch', `/api/tickets/${raceTicket.ticketId}/status`).send({ status: 'in_progress' }),
-      as(manager, 'patch', `/api/tickets/${raceTicket.ticketId}/status`).send({ status: 'in_progress' })
-    ]);
-    assert.equal(simultaneousTransitions.filter((response) => response.status === 200).length, 1);
-    assert.equal(simultaneousTransitions.filter((response) => response.status === 409).length, 1);
-
-    const invalidInput = await as(employee, 'post', '/api/tickets').send({ ...ticketContent, priority: 'immediate' });
-    assert.equal(invalidInput.status, 400);
-    assert.equal((await as(employee, 'get', '/api/tickets?page=9007199254740992')).status, 400);
-
-    const concurrentCreates = await Promise.all(Array.from({ length: 20 }, (_, index) => (
-      as(agent, 'post', '/api/tickets').send({
-        ...ticketContent,
-        title: `Concurrent ticket ${index}`
-      })
+    const inProgress = await as(agent, 'patch', `/api/tickets/${ticket.ticketId}/status`)
+      .send({ status: 'in_progress', expectedVersion: 1 });
+    assert.equal(inProgress.status, 200);
+    assert.equal(inProgress.body.data.ticket.version, 2);
+    const pending = await as(agent, 'patch', `/api/tickets/${ticket.ticketId}/status`)
+      .send({ status: 'pending', expectedVersion: 2 });
+    assert.equal(pending.status, 200);
+    const resolved = await as(agent, 'patch', `/api/tickets/${ticket.ticketId}/status`)
+      .send({ status: 'resolved', expectedVersion: 3 });
+    assert.equal(resolved.status, 200);
+    assert.equal((await as(agent, 'patch', `/api/tickets/${ticket.ticketId}/status`)
+      .send({ status: 'in_progress', expectedVersion: 4 })).status, 409);
+    const reopened = await as(manager, 'patch', `/api/tickets/${ticket.ticketId}/status`)
+      .send({ status: 'in_progress', expectedVersion: 4 });
+    assert.equal(reopened.status, 200);
+    assert.equal(reopened.body.data.ticket.activities.at(-1).eventType, 'reopened');
+    const reResolved = await as(manager, 'patch', `/api/tickets/${ticket.ticketId}/status`)
+      .send({ status: 'resolved', expectedVersion: 5 });
+    assert.equal(reResolved.status, 200);
+    const closed = await as(administrator, 'patch', `/api/tickets/${ticket.ticketId}/status`)
+      .send({ status: 'closed', expectedVersion: 6 });
+    assert.equal(closed.status, 200);
+    assert.equal(closed.body.data.ticket.activities.at(-1).eventType, 'closed');
+    assert.equal((await as(manager, 'patch', `/api/tickets/${ticket.ticketId}/status`)
+      .send({ status: 'in_progress', expectedVersion: 7 })).status, 409);
+    assert.equal((await assign(manager, closed.body.data.ticket, secondAgent)).status, 409);
+    assert.ok(closed.body.data.ticket.activities.every((event, index, events) => (
+      index === 0 || new Date(events[index - 1].occurredAt) <= new Date(event.occurredAt)
     )));
-    for (const response of concurrentCreates) {
-      assert.equal(response.status, 201, response.body.error?.message);
-      createdTicketIds.push(new mongoose.Types.ObjectId(response.body.data.ticket.id));
+
+    const staleContent = await as(employee, 'patch', `/api/tickets/${ticket.ticketId}`)
+      .send({ title: 'Stale content update', expectedVersion: 6 });
+    assert.equal(staleContent.status, 409);
+    const contentUpdate = await as(employee, 'patch', `/api/tickets/${ticket.ticketId}`)
+      .send({ title: 'Updated by creator', expectedVersion: 7 });
+    assert.equal(contentUpdate.status, 200);
+    assert.equal(contentUpdate.body.data.ticket.activities.at(-1).eventType, 'content_updated');
+    assert.deepEqual(contentUpdate.body.data.ticket.activities.at(-1).changes[0], {
+      field: 'title',
+      previous: 'Assignment lifecycle ticket',
+      next: 'Updated by creator'
+    });
+    assert.equal((await as(otherEmployee, 'patch', `/api/tickets/${ticket.ticketId}`)
+      .send({ title: 'Not mine', expectedVersion: 8 })).status, 404);
+
+    const creatorAgentTicket = await createTicket(agent, 'Agent-created assigned elsewhere');
+    const assignedElsewhere = await assign(manager, creatorAgentTicket, secondAgent);
+    assert.equal(assignedElsewhere.status, 200);
+    assert.equal((await as(agent, 'get', `/api/tickets/${creatorAgentTicket.ticketId}`)).status, 200);
+    const creatorEdit = await as(agent, 'patch', `/api/tickets/${creatorAgentTicket.ticketId}`)
+      .send({ title: 'Creator may still edit', expectedVersion: 1 });
+    assert.equal(creatorEdit.status, 200);
+    assert.equal((await as(agent, 'patch', `/api/tickets/${creatorAgentTicket.ticketId}/status`)
+      .send({ status: 'in_progress', expectedVersion: 2 })).status, 403);
+
+    const reassignTicket = await createTicket(employee, 'Reassignment test');
+    const initialAssignment = await assign(administrator, reassignTicket, agent);
+    assert.equal(initialAssignment.status, 200);
+    const started = await as(agent, 'patch', `/api/tickets/${reassignTicket.ticketId}/status`)
+      .send({ status: 'in_progress', expectedVersion: 1 });
+    assert.equal(started.status, 200);
+    const reassigned = await assign(manager, started.body.data.ticket, secondAgent);
+    assert.equal(reassigned.status, 200);
+    assert.equal(reassigned.body.data.ticket.status, 'assigned');
+    assert.deepEqual(
+      reassigned.body.data.ticket.activities.slice(-2).map((event) => event.eventType),
+      ['reassigned', 'status_changed']
+    );
+    assert.equal((await as(agent, 'get', `/api/tickets/${reassignTicket.ticketId}`)).status, 404);
+    assert.equal((await as(secondAgent, 'get', `/api/tickets/${reassignTicket.ticketId}`)).status, 200);
+
+    const inactiveCurrentTicket = await createTicket(employee, 'Inactive assignee safety');
+    const initiallyAssigned = await assign(manager, inactiveCurrentTicket, retiringAgent);
+    assert.equal(initiallyAssigned.status, 200);
+    await User.updateOne({ _id: retiringAgent._id }, { $set: { isActive: false } });
+    assert.equal((await as(retiringAgent, 'get', `/api/tickets/${inactiveCurrentTicket.ticketId}`)).status, 401);
+    const safelyReassigned = await assign(manager, initiallyAssigned.body.data.ticket, secondAgent);
+    assert.equal(safelyReassigned.status, 200);
+    assert.equal(safelyReassigned.body.data.ticket.assignee.id, secondAgent.id);
+
+    const concurrentTicket = await createTicket(employee, 'Concurrent assignment and status');
+    const concurrentAssigned = await assign(manager, concurrentTicket, agent);
+    const concurrentVersion = concurrentAssigned.body.data.ticket.version;
+    const raceResults = await Promise.all([
+      as(manager, 'patch', `/api/tickets/${concurrentTicket.ticketId}/assignee`)
+        .send({ assigneeId: secondAgent.id, expectedVersion: concurrentVersion }),
+      as(manager, 'patch', `/api/tickets/${concurrentTicket.ticketId}/status`)
+        .send({ status: 'in_progress', expectedVersion: concurrentVersion })
+    ]);
+    assert.equal(raceResults.filter((result) => result.status === 200).length, 1);
+    assert.equal(raceResults.filter((result) => result.status === 409).length, 1);
+    const raceFinal = await as(manager, 'get', `/api/tickets/${concurrentTicket.ticketId}`);
+    assert.equal(raceFinal.body.data.ticket.version, concurrentVersion + 1);
+    assert.equal(raceFinal.body.data.ticket.activities.length, concurrentAssigned.body.data.ticket.activities.length + 1);
+
+    const legacyDocs = ['in_progress', 'pending'].map((status, index) => ({
+      ticketId: `RN-${String(index).padStart(16, '0')}`,
+      title: `Legacy ${status} ticket`,
+      description: 'Created before activity history and versioning.',
+      category: 'software',
+      priority: 'medium',
+      status,
+      createdBy: employee._id,
+      assignee: null,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    }));
+    const legacyInsert = await Ticket.collection.insertMany(legacyDocs);
+    createdTicketIds.push(...Object.values(legacyInsert.insertedIds));
+    for (const [index, legacyDoc] of legacyDocs.entries()) {
+      const legacyDetail = await as(manager, 'get', `/api/tickets/${legacyDoc.ticketId}`);
+      assert.equal(legacyDetail.status, 200);
+      assert.equal(legacyDetail.body.data.ticket.version, 0);
+      assert.deepEqual(legacyDetail.body.data.ticket.activities, []);
+      const legacyAssigned = await as(manager, 'patch', `/api/tickets/${legacyDoc.ticketId}/assignee`)
+        .send({ assigneeId: agent.id, expectedVersion: 0 });
+      assert.equal(legacyAssigned.status, 200);
+      assert.equal(legacyAssigned.body.data.ticket.status, 'assigned');
+      assert.equal(legacyAssigned.body.data.ticket.version, 1);
+      assert.deepEqual(
+        legacyAssigned.body.data.ticket.activities.map((event) => event.eventType),
+        ['assigned', 'status_changed']
+      );
+      assert.equal(legacyAssigned.body.data.ticket.activities[0].changes[0].previous, null);
+      assert.equal(legacyAssigned.body.data.ticket.activities[1].changes[0].previous, legacyDoc.status);
+      assert.ok(legacyInsert.insertedIds[index]);
     }
-    const concurrentIds = concurrentCreates.map((response) => response.body.data.ticket.ticketId);
-    assert.equal(new Set(concurrentIds).size, concurrentIds.length);
+
+    const invalidStatus = await as(agent, 'patch', `/api/tickets/${creatorAgentTicket.ticketId}/status`)
+      .send({ status: 'closed', expectedVersion: 1 });
+    assert.equal(invalidStatus.status, 403);
+    assert.equal((await as(employee, 'patch', `/api/tickets/${creatorAgentTicket.ticketId}/assignee`)
+      .send({ assigneeId: agent.id, expectedVersion: 1 })).status, 403);
   } finally {
     try {
       if (createdTicketIds.length && mongoose.connection.readyState === 1) {

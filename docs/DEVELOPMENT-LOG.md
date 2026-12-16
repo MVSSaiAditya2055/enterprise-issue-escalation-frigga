@@ -117,7 +117,6 @@ no isolated `MONGODB_TEST_URI` was configured.
 ## Phase 3 — ticket status selection correction
 
 - Independent browser testing identified a mismatch between the displayed
-- Independent browser testing identified a mismatch between the displayed
   status selection and the value submitted to the ticket status API.
 - Root cause: `TicketDetailPage` displayed the first available status while
   `nextStatus` remained empty until an explicit selection was made.
@@ -144,3 +143,51 @@ no isolated `MONGODB_TEST_URI` was configured.
 
 No backend APIs, role permissions, schemas, dependencies, or environment
 configuration changed during this correction.
+
+## Phase 4 — ticket assignment and activity history
+
+- Added manager/administrator-only eligible-agent listing and ticket
+  assignment/reassignment APIs. Assignment validates active support-agent
+  accounts and records the assignment, reassignment, and status changes.
+- Extended the ticket lifecycle with `assigned` and `pending`. Agents can
+  access assigned and self-created tickets, but can use support status
+  transitions only on tickets currently assigned to them. Creator content
+  edits remain available to agents on their own tickets.
+- Added embedded server-authored activity events for ticket creation, content
+  changes, assignment/reassignment, status changes, reopening, and closure.
+  Ticket fields, version increments, and activity entries update atomically
+  using a version compare-and-swap compatible with standalone MongoDB.
+- Preserved legacy records with absent activity/version fields. They return
+  empty history and version 0 without fabricated events; an initial mutation
+  sets a version and appends only the new activity. Unassigned legacy
+  `in_progress` and `pending` tickets can be assigned.
+- Added responsive assignment controls, eligible-agent pagination,
+  assignee details, support-agent queue labeling, lifecycle-aware status
+  choices, and chronological activity display. Protected API calls explicitly
+  pass the `AuthContext` token.
+- Expanded isolated MongoDB tests for assignment roles and eligibility,
+  deactivated agents, visibility/edit/status rules, lifecycle transitions,
+  history contents, stale versions, concurrency, legacy documents, and
+  collision-safe concurrent ticket creation. Added frontend lifecycle
+  transition tests; the existing Node test runner still has no React component
+  renderer.
+- CodeZero-run verification: `npm test` passed 37 tests with 0 failures and
+  0 skips; `npm test -w frontend` passed 16 tests with 0 failures and 0 skips;
+  `npm run build -w frontend` succeeded with 55 modules transformed.
+- At the time of this implementation entry, manual browser verification had
+  not yet been completed. The developer's later independent verification is
+  recorded below.
+
+## Independent Phase 4 developer verification
+
+- The developer independently ran `npm test`: 37 passed, 0 failed, 0 skipped;
+  `npm test -w frontend`: 16 passed, 0 failed, 0 skipped; and
+  `npm run build -w frontend`: successful, 55 modules transformed in 654 ms.
+- All 28 manual browser checklist checks passed. Employee creation/editing,
+  ownership restrictions, and activity history; manager assignment and
+  automatic status transition; assigned-agent visibility and lifecycle
+  permissions; administrator user management, reopening, and reassignment;
+  access changes after reassignment; resolution/closure and terminal closed
+  state; and compatibility with existing Phase 3 tickets were verified.
+- The existing Mongoose deprecation warning remains non-blocking. These are
+  independent developer results, separate from the CodeZero-run checks above.

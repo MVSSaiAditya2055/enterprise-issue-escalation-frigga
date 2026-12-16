@@ -51,7 +51,13 @@ export default function TicketListPage() {
         <div className="ticket-page-heading">
           <div>
             <p className="eyebrow">SERVICE DESK</p>
-            <h1>{user.role === 'employee' ? 'My tickets' : 'Tickets'}</h1>
+            <h1>
+              {user.role === 'employee'
+                ? 'My tickets'
+                : user.role === 'support_agent'
+                  ? 'My queue and created tickets'
+                  : 'Tickets'}
+            </h1>
             <p className="muted">{pagination.total} ticket(s)</p>
           </div>
           <Link className="button button-primary" to="/tickets/new">Create ticket</Link>
@@ -63,7 +69,7 @@ export default function TicketListPage() {
               <div className="ticket-table-wrap">
                 <table>
                   <thead>
-                    <tr><th>Ticket</th><th>Title</th><th>Category</th><th>Priority</th><th>Status</th><th>Created</th></tr>
+                    <tr><th>Ticket</th><th>Title</th><th>Category</th><th>Priority</th><th>Status</th><th>Assignee</th><th>Created</th></tr>
                   </thead>
                   <tbody>
                     {tickets.map((ticket) => (
@@ -73,6 +79,7 @@ export default function TicketListPage() {
                         <td>{formatLabel(ticket.category)}</td>
                         <td>{formatLabel(ticket.priority)}</td>
                         <td>{formatLabel(ticket.status)}</td>
+                        <td>{ticket.assignee?.name || 'Unassigned'}</td>
                         <td>{new Date(ticket.createdAt).toLocaleDateString()}</td>
                       </tr>
                     ))}

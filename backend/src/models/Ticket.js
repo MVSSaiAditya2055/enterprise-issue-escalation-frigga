@@ -1,5 +1,33 @@
 const mongoose = require('mongoose');
 
+const activityChangeSchema = new mongoose.Schema({
+  field: { type: String, required: true },
+  previous: { type: mongoose.Schema.Types.Mixed, default: null },
+  next: { type: mongoose.Schema.Types.Mixed, default: null }
+}, { _id: false });
+
+const ticketActivitySchema = new mongoose.Schema({
+  eventType: {
+    type: String,
+    enum: ['ticket_created', 'content_updated', 'assigned', 'reassigned', 'status_changed', 'reopened', 'closed'],
+    required: true
+  },
+  actor: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: true
+  },
+  occurredAt: {
+    type: Date,
+    required: true,
+    default: Date.now
+  },
+  changes: {
+    type: [activityChangeSchema],
+    default: []
+  }
+}, { _id: true });
+
 const ticketSchema = new mongoose.Schema({
   ticketId: {
     type: String,
@@ -33,7 +61,7 @@ const ticketSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['open', 'in_progress', 'resolved', 'closed'],
+    enum: ['open', 'assigned', 'in_progress', 'pending', 'resolved', 'closed'],
     default: 'open',
     required: true
   },
@@ -47,6 +75,10 @@ const ticketSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
     default: null
+  },
+  activities: {
+    type: [ticketActivitySchema],
+    default: []
   }
 }, {
   timestamps: true
@@ -55,6 +87,7 @@ const ticketSchema = new mongoose.Schema({
 ticketSchema.index({ ticketId: 1 }, { name: 'ticketId_unique', unique: true });
 ticketSchema.index({ createdAt: -1, _id: -1 }, { name: 'ticket_createdAt_id_desc' });
 ticketSchema.index({ createdBy: 1, createdAt: -1, _id: -1 }, { name: 'ticket_creator_createdAt_id_desc' });
+ticketSchema.index({ assignee: 1, createdAt: -1, _id: -1 }, { name: 'ticket_assignee_createdAt_id_desc' });
 
 // Explicitly create only this feature's indexes before serving requests, even when autoIndex is disabled.
 ticketSchema.statics.ensureTicketIndexes = async function ensureTicketIndexes() {
@@ -69,6 +102,10 @@ ticketSchema.statics.ensureTicketIndexes = async function ensureTicketIndexes() 
   await this.collection.createIndex(
     { createdBy: 1, createdAt: -1, _id: -1 },
     { name: 'ticket_creator_createdAt_id_desc' }
+  );
+  await this.collection.createIndex(
+    { assignee: 1, createdAt: -1, _id: -1 },
+    { name: 'ticket_assignee_createdAt_id_desc' }
   );
 };
 

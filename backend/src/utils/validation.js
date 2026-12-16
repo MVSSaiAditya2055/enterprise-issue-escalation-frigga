@@ -2,8 +2,9 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const USER_ROLES = ['administrator', 'support_manager', 'support_agent', 'employee'];
 const TICKET_CATEGORIES = ['account_access', 'hardware', 'software', 'network', 'other'];
 const TICKET_PRIORITIES = ['low', 'medium', 'high', 'urgent'];
-const TICKET_STATUSES = ['open', 'in_progress', 'resolved', 'closed'];
+const TICKET_STATUSES = ['open', 'assigned', 'in_progress', 'pending', 'resolved', 'closed'];
 const TICKET_ID_PATTERN = /^RN-[0-9A-HJKMNP-TV-Z]{16}$/i;
+const USER_ID_PATTERN = /^[a-f\d]{24}$/i;
 
 function isRequestObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -110,12 +111,23 @@ function validateTicketId(ticketId) {
     : 'A valid ticket ID is required.';
 }
 
-function validateTicketContent(body, { allowEmpty = false } = {}) {
+function validateExpectedVersion(value) {
+  return Number.isSafeInteger(value) && value >= 0
+    ? null
+    : 'expectedVersion must be a non-negative safe integer.';
+}
+
+function validateTicketContent(body, { allowEmpty = false, allowExpectedVersion = false } = {}) {
   if (!isRequestObject(body)) return 'A ticket object is required.';
   const keys = Object.keys(body);
   const allowed = ['title', 'description', 'category', 'priority'];
+  if (allowExpectedVersion) allowed.push('expectedVersion');
   if (keys.some((key) => !allowed.includes(key)) || (!allowEmpty && keys.length === 0)) {
     return 'Provide title, description, category, and/or priority only.';
+  }
+  if (allowExpectedVersion) {
+    const versionError = validateExpectedVersion(body.expectedVersion);
+    if (versionError) return versionError;
   }
   if (Object.hasOwn(body, 'title')
     && (typeof body.title !== 'string' || body.title.trim().length < 3 || body.title.trim().length > 160)) {
@@ -144,25 +156,52 @@ function validateTicketCreation(body) {
 }
 
 function validateTicketUpdate(body) {
-  return validateTicketContent(body);
+  const validationError = validateTicketContent(body, { allowExpectedVersion: true });
+  if (validationError) return validationError;
+  if (Object.keys(body).length === 1) return 'At least one editable ticket field is required.';
+  return null;
 }
 
 function validateTicketStatusUpdate(body) {
   if (!isRequestObject(body)) return 'A ticket status object is required.';
-  if (Object.keys(body).length !== 1 || !Object.hasOwn(body, 'status')) {
-    return 'Provide status only.';
+  if (Object.keys(body).some((key) => !['status', 'expectedVersion'].includes(key))
+    || !Object.hasOwn(body, 'status')) {
+    return 'Provide status and expectedVersion only.';
   }
+  const versionError = validateExpectedVersion(body.expectedVersion);
+  if (versionError) return versionError;
   if (!TICKET_STATUSES.includes(body.status)) return 'A valid ticket status is required.';
   return null;
 }
 
+function validateTicketAssignment(body) {
+  if (!isRequestObject(body)) return 'A ticket assignment object is required.';
+  if (Object.keys(body).length !== 2
+    || !Object.hasOwn(body, 'assigneeId')
+    || !Object.hasOwn(body, 'expectedVersion')) {
+    return 'Provide assigneeId and expectedVersion only.';
+  }
+  if (typeof body.assigneeId !== 'string' || !USER_ID_PATTERN.test(body.assigneeId)) {
+    return 'A valid support agent ID is required.';
+  }
+  return validateExpectedVersion(body.expectedVersion);
+}
+
 function validateTicketListQuery(query = {}) {
-  if (!isRequestObject(query)) return 'Ticket-list query parameters must be strings.';
+  return validatePaginationQuery(query, 'Ticket-list');
+}
+
+function validateEligibleAssigneeListQuery(query = {}) {
+  return validatePaginationQuery(query, 'Eligible-agent');
+}
+
+function validatePaginationQuery(query, label) {
+  if (!isRequestObject(query)) return `${label} query parameters must be strings.`;
   if (Object.keys(query).some((key) => !['page', 'limit'].includes(key))) {
-    return 'Unsupported ticket-list query parameter.';
+    return `Unsupported ${label.toLowerCase()} query parameter.`;
   }
   if (Object.values(query).some((value) => typeof value !== 'string')) {
-    return 'Ticket-list query parameters must be strings.';
+    return `${label} query parameters must be strings.`;
   }
   const page = query.page === undefined ? 1 : Number(query.page);
   if (query.page !== undefined
@@ -188,8 +227,10 @@ module.exports = {
   USER_ROLES,
   validateAdminUserCreation,
   validateAdminUserUpdate,
+  validateEligibleAssigneeListQuery,
   validateLogin,
   validateRegistration,
+  validateTicketAssignment,
   validateTicketCreation,
   validateTicketId,
   validateTicketListQuery,

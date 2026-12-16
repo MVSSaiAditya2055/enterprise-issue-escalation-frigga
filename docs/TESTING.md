@@ -1,6 +1,6 @@
 # Testing
 
-## Current verification
+## Phase 2 verification (historical results)
 
 | Command | Result |
 | --- | --- |
@@ -26,8 +26,10 @@ content editing, role-specific status transitions, duplicate-ID index
 enforcement, concurrent ticket creation with distinct IDs, and concurrent
 status updates where only one conflicting transition succeeds. The test
 connects only after validating `MONGODB_TEST_URI`, checks the connected DB
-name, and cleans up only IDs created by the test. The browser has not been
-independently/manual tested for Phase 3 in this report.
+name, and cleans up only IDs created by the test. The browser had not been
+independently/manual tested for Phase 3 when this historical note was written.
+That statement was superseded by the later independent Phase 3 browser
+verification recorded below.
 
 Frontend automation covers the shared API client's ticket bearer header.
 There are no automated React component integration tests in the existing
@@ -104,3 +106,48 @@ than a mounted React component. Browser behavior was verified separately
 by the developer. Existing Mongoose deprecation warnings and the absence
 of automated React component integration tests remain non-blocking
 limitations.
+
+## Phase 4 verification
+
+| Command | Result |
+| --- | --- |
+| `npm test` | **CodeZero-run:** 37 passed, 0 failed, 0 skipped, including isolated MongoDB integration tests. |
+| `npm test -w frontend` | **CodeZero-run:** 16 passed, 0 failed, 0 skipped. |
+| `npm run build -w frontend` | **CodeZero-run:** successful; 55 modules transformed. |
+
+Phase 4 backend integration coverage exercised authorized and rejected
+assignment, eligible-agent filtering, inactive and ineligible assignees,
+support-agent visibility and permissions, creator edits, lifecycle transitions
+and terminal closure, activity event contents and ordering, stale-version
+rejection, concurrent assignment/status changes, legacy tickets without
+version/history fields, assignment of legacy in-progress/pending tickets, and
+concurrent ticket-ID uniqueness. The suite validated and used the isolated
+`MONGODB_TEST_URI`; all created test records were cleaned up by ID.
+
+Frontend automation covers the shared API client's explicit bearer token,
+status-selection regression, and role-aware lifecycle transition helper. The
+project still has no automated mounted React component or browser integration
+tests. At the time of CodeZero's implementation verification, no manual
+Phase 4 browser verification had yet been completed; the subsequent
+independent developer verification is recorded below.
+
+## Independent Phase 4 developer verification
+
+| Command | Result |
+| --- | --- |
+| `npm test` | **Developer independently verified:** 37 passed, 0 failed, 0 skipped. |
+| `npm test -w frontend` | **Developer independently verified:** 16 passed, 0 failed, 0 skipped. |
+| `npm run build -w frontend` | **Developer independently verified:** successful; 55 modules transformed in 654 ms. |
+
+The developer also completed all 28 manual browser checklist checks. Verified
+workflows included employee ticket creation, editing, ownership restrictions,
+and activity history; manager assignment and automatic status transition;
+assigned-agent access and permitted lifecycle transitions; administrator user
+management, reopening, and reassignment; removal of the previous assignee's
+access and access for the new assignee; resolution, closure, and terminal
+closed-state restrictions; and continued access to Phase 3 tickets.
+
+The existing Mongoose deprecation warning remains non-blocking. These results
+are independent developer verification and are distinct from the earlier
+CodeZero-run implementation checks above. Automated React component/browser
+integration tests remain absent.

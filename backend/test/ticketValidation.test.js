@@ -2,7 +2,9 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
   validateTicketCreation,
+  validateEligibleAssigneeListQuery,
   validateTicketId,
+  validateTicketAssignment,
   validateTicketListQuery,
   validateTicketStatusUpdate,
   validateTicketUpdate
@@ -31,18 +33,31 @@ test('ticket creation requires valid content and rejects protected or unknown fi
 });
 
 test('ticket edits accept non-empty content fields only', () => {
-  assert.equal(validateTicketUpdate({ title: 'Updated title' }), null);
+  assert.equal(validateTicketUpdate({ title: 'Updated title', expectedVersion: 0 }), null);
   assert.match(validateTicketUpdate({}), /only/i);
-  assert.match(validateTicketUpdate({ status: 'closed' }), /only/i);
-  assert.match(validateTicketUpdate({ createdBy: 'another-user' }), /only/i);
-  assert.match(validateTicketUpdate({ assignee: null }), /only/i);
+  assert.match(validateTicketUpdate({ title: 'Updated title' }), /expectedVersion/i);
+  assert.match(validateTicketUpdate({ title: 'Updated title', expectedVersion: -1 }), /expectedVersion/i);
+  assert.match(validateTicketUpdate({ title: 'Updated title', expectedVersion: 0, status: 'closed' }), /only/i);
+  assert.match(validateTicketUpdate({ title: 'Updated title', expectedVersion: 0, createdBy: 'another-user' }), /only/i);
+  assert.match(validateTicketUpdate({ title: 'Updated title', expectedVersion: 0, assignee: null }), /only/i);
+  assert.match(validateTicketUpdate({ title: 'Updated title', expectedVersion: 0, activities: [] }), /only/i);
 });
 
 test('status updates accept exactly one known status', () => {
-  assert.equal(validateTicketStatusUpdate({ status: 'resolved' }), null);
+  assert.equal(validateTicketStatusUpdate({ status: 'resolved', expectedVersion: 0 }), null);
+  assert.equal(validateTicketStatusUpdate({ status: 'pending', expectedVersion: 1 }), null);
   assert.match(validateTicketStatusUpdate(null), /object/i);
-  assert.match(validateTicketStatusUpdate({ status: 'unknown' }), /status/i);
-  assert.match(validateTicketStatusUpdate({ status: 'open', title: 'Injected' }), /only/i);
+  assert.match(validateTicketStatusUpdate({ status: 'unknown', expectedVersion: 0 }), /status/i);
+  assert.match(validateTicketStatusUpdate({ status: 'open', expectedVersion: 0, title: 'Injected' }), /only/i);
+  assert.match(validateTicketStatusUpdate({ status: 'resolved' }), /expectedVersion/i);
+});
+
+test('assignment requires a valid agent ID and non-negative expected version', () => {
+  assert.equal(validateTicketAssignment({ assigneeId: '0123456789abcdef01234567', expectedVersion: 0 }), null);
+  assert.match(validateTicketAssignment(null), /object/i);
+  assert.match(validateTicketAssignment({ assigneeId: 'invalid', expectedVersion: 0 }), /ID/i);
+  assert.match(validateTicketAssignment({ assigneeId: '0123456789abcdef01234567', expectedVersion: -1 }), /expectedVersion/i);
+  assert.match(validateTicketAssignment({ assigneeId: '0123456789abcdef01234567', expectedVersion: 0, activities: [] }), /only/i);
 });
 
 test('ticket IDs and pagination reject malformed and unsafe values', () => {
@@ -54,4 +69,6 @@ test('ticket IDs and pagination reject malformed and unsafe values', () => {
   assert.match(validateTicketListQuery({ page: '9007199254740991', limit: '100' }), /offset/i);
   assert.match(validateTicketListQuery({ limit: '101' }), /between 1 and 100/i);
   assert.match(validateTicketListQuery({ sort: 'createdAt' }), /unsupported/i);
+  assert.equal(validateEligibleAssigneeListQuery({ page: '1', limit: '50' }), null);
+  assert.match(validateEligibleAssigneeListQuery({ page: '0' }), /safe/i);
 });

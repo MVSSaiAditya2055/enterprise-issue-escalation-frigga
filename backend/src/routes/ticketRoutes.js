@@ -9,6 +9,16 @@ const router = express.Router();
 router.use(asyncHandler(requireAuthentication));
 router.get('/', asyncHandler(ticketController.listTickets));
 router.post('/', asyncHandler(ticketController.createTicket));
+router.get(
+  '/eligible-assignees',
+  authorizeRoles('administrator', 'support_manager'),
+  asyncHandler(ticketController.listEligibleAssignees)
+);
+router.patch(
+  '/:ticketId/assignee',
+  authorizeRoles('administrator', 'support_manager'),
+  asyncHandler(ticketController.assignTicket)
+);
 router.get('/:ticketId', asyncHandler(ticketController.getTicket));
 router.patch('/:ticketId/status', authorizeRoles('support_agent', 'support_manager', 'administrator'), asyncHandler(ticketController.updateTicketStatus));
 router.patch('/:ticketId', asyncHandler(ticketController.updateTicket));
