@@ -236,7 +236,53 @@ function validateSlaPolicyUpdate(body) {
 }
 
 function validateTicketListQuery(query = {}) {
-  return validatePaginationQuery(query, 'Ticket-list');
+  if (!isRequestObject(query)) return 'Ticket-list query parameters must be strings.';
+  const allowed = [
+    'page',
+    'limit',
+    'search',
+    'status',
+    'priority',
+    'category',
+    'assignee',
+    'sortBy',
+    'sortOrder'
+  ];
+  if (Object.keys(query).some((key) => !allowed.includes(key))) {
+    return 'Unsupported ticket-list query parameter.';
+  }
+  if (Object.values(query).some((value) => typeof value !== 'string')) {
+    return 'Ticket-list query parameters must be strings.';
+  }
+  const paginationError = validatePaginationQuery(
+    Object.fromEntries(Object.entries(query).filter(([key]) => ['page', 'limit'].includes(key))),
+    'Ticket-list'
+  );
+  if (paginationError) return paginationError;
+  if (query.search !== undefined && query.search.length > 100) {
+    return 'search must be 100 characters or fewer.';
+  }
+  if (query.status !== undefined && !TICKET_STATUSES.includes(query.status)) {
+    return 'A valid ticket status is required.';
+  }
+  if (query.priority !== undefined && !TICKET_PRIORITIES.includes(query.priority)) {
+    return 'A valid ticket priority is required.';
+  }
+  if (query.category !== undefined && !TICKET_CATEGORIES.includes(query.category)) {
+    return 'A valid ticket category is required.';
+  }
+  if (query.assignee !== undefined
+    && query.assignee !== 'unassigned'
+    && !USER_ID_PATTERN.test(query.assignee)) {
+    return 'assignee must be a valid user ID or unassigned.';
+  }
+  if (query.sortBy !== undefined && !['createdAt', 'updatedAt', 'priority'].includes(query.sortBy)) {
+    return 'sortBy must be createdAt, updatedAt, or priority.';
+  }
+  if (query.sortOrder !== undefined && !['asc', 'desc'].includes(query.sortOrder)) {
+    return 'sortOrder must be asc or desc.';
+  }
+  return null;
 }
 
 function validateEligibleAssigneeListQuery(query = {}) {

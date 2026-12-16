@@ -151,8 +151,11 @@ const ticketSchema = new mongoose.Schema({
 
 ticketSchema.index({ ticketId: 1 }, { name: 'ticketId_unique', unique: true });
 ticketSchema.index({ createdAt: -1, _id: -1 }, { name: 'ticket_createdAt_id_desc' });
+ticketSchema.index({ updatedAt: -1, createdAt: -1, _id: -1 }, { name: 'ticket_updatedAt_createdAt_id_desc' });
 ticketSchema.index({ createdBy: 1, createdAt: -1, _id: -1 }, { name: 'ticket_creator_createdAt_id_desc' });
+ticketSchema.index({ createdBy: 1, updatedAt: -1, createdAt: -1, _id: -1 }, { name: 'ticket_creator_updatedAt_createdAt_id_desc' });
 ticketSchema.index({ assignee: 1, createdAt: -1, _id: -1 }, { name: 'ticket_assignee_createdAt_id_desc' });
+ticketSchema.index({ assignee: 1, updatedAt: -1, createdAt: -1, _id: -1 }, { name: 'ticket_assignee_updatedAt_createdAt_id_desc' });
 ticketSchema.index(
   { status: 1, 'sla.responseDeadlineAt': 1 },
   {
@@ -186,12 +189,24 @@ ticketSchema.statics.ensureTicketIndexes = async function ensureTicketIndexes() 
     { name: 'ticket_createdAt_id_desc' }
   );
   await this.collection.createIndex(
+    { updatedAt: -1, createdAt: -1, _id: -1 },
+    { name: 'ticket_updatedAt_createdAt_id_desc' }
+  );
+  await this.collection.createIndex(
     { createdBy: 1, createdAt: -1, _id: -1 },
     { name: 'ticket_creator_createdAt_id_desc' }
   );
   await this.collection.createIndex(
+    { createdBy: 1, updatedAt: -1, createdAt: -1, _id: -1 },
+    { name: 'ticket_creator_updatedAt_createdAt_id_desc' }
+  );
+  await this.collection.createIndex(
     { assignee: 1, createdAt: -1, _id: -1 },
     { name: 'ticket_assignee_createdAt_id_desc' }
+  );
+  await this.collection.createIndex(
+    { assignee: 1, updatedAt: -1, createdAt: -1, _id: -1 },
+    { name: 'ticket_assignee_updatedAt_createdAt_id_desc' }
   );
   await this.collection.createIndex(
     { status: 1, 'sla.responseDeadlineAt': 1 },

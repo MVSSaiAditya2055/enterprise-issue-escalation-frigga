@@ -30,11 +30,33 @@ async function createTicket(req, res) {
 async function listTickets(req, res) {
   const validationError = validateTicketListQuery(req.query);
   if (validationError) throw new AppError(400, validationError);
+  if (req.query.assignee !== undefined
+    && !['administrator', 'support_manager'].includes(req.user.role)) {
+    throw new AppError(403, 'Assignee filtering is available to managers and administrators only.');
+  }
   const page = req.query.page === undefined ? 1 : Number(req.query.page);
   const limit = req.query.limit === undefined ? 25 : Number(req.query.limit);
   return res.status(200).json({
     success: true,
-    data: await ticketService.listTickets(req.user, { page, limit }),
+    data: await ticketService.listTickets(req.user, {
+      page,
+      limit,
+      search: req.query.search?.trim() || undefined,
+      status: req.query.status,
+      priority: req.query.priority,
+      category: req.query.category,
+      assignee: req.query.assignee,
+      sortBy: req.query.sortBy || 'createdAt',
+      sortOrder: req.query.sortOrder || 'desc'
+    }),
+    error: null
+  });
+}
+
+async function getTicketFilterOptions(req, res) {
+  return res.status(200).json({
+    success: true,
+    data: await ticketService.getTicketFilterOptions(req.user),
     error: null
   });
 }
@@ -105,6 +127,7 @@ async function assignTicket(req, res) {
 module.exports = {
   assignTicket,
   createTicket,
+  getTicketFilterOptions,
   getTicket,
   listEligibleAssignees,
   listTickets,

@@ -15,6 +15,7 @@ router.get(
   authorizeRoles('administrator', 'support_manager'),
   asyncHandler(ticketController.listEligibleAssignees)
 );
+router.get('/filter-options', asyncHandler(ticketController.getTicketFilterOptions));
 router.patch(
   '/:ticketId/assignee',
   authorizeRoles('administrator', 'support_manager'),

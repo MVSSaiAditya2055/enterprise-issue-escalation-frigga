@@ -5,6 +5,7 @@ const adminUserRoutes = require('./routes/adminUserRoutes');
 const slaPolicyRoutes = require('./routes/slaPolicyRoutes');
 const ticketRoutes = require('./routes/ticketRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
+const dashboardRoutes = require('./routes/dashboardRoutes');
 const errorHandler = require('./middleware/errorHandler');
 const AppError = require('./utils/AppError');
 
@@ -28,6 +29,7 @@ function createApp() {
   app.use('/api/admin/sla-policies', slaPolicyRoutes);
   app.use('/api/admin', adminUserRoutes);
   app.use('/api/tickets', ticketRoutes);
+  app.use('/api/dashboard', dashboardRoutes);
   app.use('/api/notifications', notificationRoutes);
   // Keep API misses in the documented JSON envelope instead of Express's default HTML 404.
   app.use('/api', (req, res, next) => {

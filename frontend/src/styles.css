@@ -82,6 +82,47 @@ h2 { margin: 0 0 8px; font-size: 1.15rem; }
 .dashboard-content { width: min(100% - 40px, 1000px); margin: 54px auto; }
 .dashboard-content h1 { margin-bottom: 4px; }
 .dashboard-content > .muted { margin-top: 0; }
+.dashboard-page, .ticket-content { max-width: 1120px; }
+.dashboard-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 14px;
+  margin-top: 26px;
+}
+.dashboard-metric-card, .dashboard-panel, .ticket-filters {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid #e3eaf3;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(20, 42, 75, .04);
+}
+.dashboard-metric-card p { margin: 0; color: #66748a; font-size: .84rem; font-weight: 600; }
+.dashboard-metric-card strong { display: block; margin-top: 8px; color: #17365e; font-size: 1.8rem; }
+.dashboard-metric-card span { display: block; margin-top: 5px; color: #66748a; font-size: .78rem; }
+.dashboard-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin-top: 20px;
+}
+.dashboard-panel { margin-top: 20px; }
+.dashboard-panel h2 { margin: 0 0 14px; }
+.dashboard-panel h3 { margin: 0 0 8px; font-size: 1rem; }
+.dashboard-distribution { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.dashboard-distribution li { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(70px, 2fr) 32px; align-items: center; gap: 10px; text-transform: capitalize; }
+.dashboard-distribution li > strong { text-align: right; }
+.dashboard-bar { height: 9px; overflow: hidden; border-radius: 999px; background: #edf2f8; }
+.dashboard-bar > span { display: block; height: 100%; border-radius: inherit; background: #3974c5; }
+.dashboard-sla-panel { overflow-wrap: anywhere; }
+.dashboard-sla-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.dashboard-sla-grid article { padding: 16px; border-radius: 10px; background: #f5f8fc; }
+.dashboard-sla-grid p, .dashboard-sla-ticket-counts { margin: 8px 0 0; color: #526179; font-size: .88rem; line-height: 1.6; }
+.dashboard-sla-grid p strong { color: #17365e; }
+.dashboard-sla-note { grid-column: 1 / -1; margin: 0; font-size: .83rem; }
+.dashboard-activity-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.dashboard-activity-list li { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 10px; border-bottom: 1px solid #e8edf4; color: #526179; font-size: .9rem; }
+.dashboard-activity-list time { flex: 0 0 auto; color: #66748a; font-size: .8rem; }
 .welcome-panel {
   display: flex;
   align-items: center;
@@ -144,7 +185,24 @@ h2 { margin: 0 0 8px; font-size: 1.15rem; }
 .user-table-wrap td { color: #34445c; font-size: .9rem; }
 .status-message { color: #067647; }
 .pagination { display: flex; align-items: center; justify-content: flex-end; gap: 16px; margin-top: 18px; color: #66748a; font-size: .9rem; }
-.ticket-content { max-width: 1120px; }
+.ticket-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  align-items: end;
+  gap: 12px;
+  margin-top: 24px;
+}
+.ticket-filters label { display: grid; min-width: 0; gap: 7px; color: #34445c; font-size: .84rem; font-weight: 600; }
+.ticket-filters input, .ticket-filters select {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #d5deea;
+  border-radius: 7px;
+  background: #fff;
+}
+.ticket-filters .button { align-self: end; }
+.filter-options-error { grid-column: 1 / -1; margin: 0; }
 .ticket-page-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .ticket-page-heading .muted { margin: 8px 0 0; text-transform: capitalize; }
 .ticket-list-panel, .ticket-form-panel, .ticket-detail-panel, .ticket-assignment-form, .ticket-activity-panel, .ticket-sla-panel, .sla-policy-form {
@@ -268,6 +326,7 @@ h2 { margin: 0 0 8px; font-size: 1.15rem; }
   .user-list-heading { display: grid; }
   .user-filters { flex-wrap: wrap; }
   .ticket-page-heading { align-items: flex-start; flex-direction: column; }
+  .dashboard-activity-list li { align-items: flex-start; flex-direction: column; gap: 4px; }
   .ticket-comments-heading, .notification-item { align-items: flex-start; flex-direction: column; }
   .ticket-comment-meta { align-items: flex-start; }
   .ticket-comment-meta time { margin-left: 0; }

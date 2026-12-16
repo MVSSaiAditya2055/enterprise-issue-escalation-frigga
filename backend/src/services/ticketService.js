@@ -1,8 +1,14 @@
 const { randomBytes, randomUUID } = require('node:crypto');
+const mongoose = require('mongoose');
 const Ticket = require('../models/Ticket');
 const User = require('../models/User');
 const SlaPolicy = require('../models/SlaPolicy');
 const AppError = require('../utils/AppError');
+const {
+  TICKET_CATEGORIES,
+  TICKET_PRIORITIES,
+  TICKET_STATUSES
+} = require('../utils/validation');
 const {
   activeResolutionCycle,
   activitiesForBreach,
@@ -50,7 +56,9 @@ function isTicketIdDuplicate(error) {
 
 function publicReference(reference, includeActive = false) {
   if (!reference) return null;
-  const result = { id: reference.id || reference.toString() };
+  const result = {
+    id: reference.id || reference._id?.toString() || reference.toString()
+  };
   if (reference.name) result.name = reference.name;
   if (reference.email) result.email = reference.email;
   if (reference.role) result.role = reference.role;
@@ -76,7 +84,7 @@ function publicActivity(activity) {
 // Serialize only the ticket contract and safe user fields; legacy records expose an empty history.
 function toPublicTicket(ticket, { includeActivities = true } = {}) {
   const result = {
-    id: ticket.id,
+    id: ticket.id || ticket._id?.toString(),
     ticketId: ticket.ticketId,
     title: ticket.title,
     description: ticket.description,
@@ -182,23 +190,151 @@ async function listEligibleAssignees({ page, limit }) {
   };
 }
 
-// Use database-side role scopes: employees see owned tickets, agents see assigned or self-created tickets.
-async function listTickets(user, { page, limit }) {
-  const filter = visibilityFilter(user);
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function ticketListFilter(user, options) {
+  const clauses = [];
+  const scope = visibilityFilter(user);
+  if (Object.keys(scope).length > 0) clauses.push(scope);
+
+  if (options.search) {
+    const literalSearch = new RegExp(escapeRegex(options.search.trim()), 'i');
+    clauses.push({
+      $or: [
+        { ticketId: literalSearch },
+        { title: literalSearch },
+        { description: literalSearch }
+      ]
+    });
+  }
+  for (const field of ['status', 'priority', 'category']) {
+    if (options[field]) clauses.push({ [field]: options[field] });
+  }
+  if (options.assignee === 'unassigned') {
+    clauses.push({ $or: [{ assignee: null }, { assignee: { $exists: false } }] });
+  } else if (options.assignee) {
+    clauses.push({ assignee: new mongoose.Types.ObjectId(options.assignee) });
+  }
+  if (clauses.length === 0) return {};
+  return clauses.length === 1 ? clauses[0] : { $and: clauses };
+}
+
+function ticketListPipeline(filter, { page, limit, sortBy, sortOrder }) {
+  const direction = sortOrder === 'asc' ? 1 : -1;
+  // The numeric rank is the business severity order; creation time and _id break ties stably.
+  const sort = sortBy === 'priority'
+    ? { _priorityRank: direction, createdAt: -1, _id: -1 }
+    : sortBy === 'updatedAt'
+      ? { updatedAt: direction, createdAt: direction, _id: direction }
+      : { createdAt: direction, _id: direction };
+  const pipeline = [{ $match: filter }];
+  if (sortBy === 'priority') {
+    pipeline.push({
+      $addFields: {
+        _priorityRank: {
+          $switch: {
+            branches: [
+              { case: { $eq: ['$priority', 'low'] }, then: 0 },
+              { case: { $eq: ['$priority', 'medium'] }, then: 1 },
+              { case: { $eq: ['$priority', 'high'] }, then: 2 },
+              { case: { $eq: ['$priority', 'urgent'] }, then: 3 }
+            ],
+            default: -1
+          }
+        }
+      }
+    });
+  }
+  pipeline.push(
+    { $sort: sort },
+    { $skip: (page - 1) * limit },
+    { $limit: limit },
+    {
+      $project: {
+        ticketId: 1,
+        title: 1,
+        description: 1,
+        category: 1,
+        priority: 1,
+        status: 1,
+        createdBy: 1,
+        assignee: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        __v: 1,
+        sla: 1
+      }
+    },
+    {
+      $lookup: {
+        from: User.collection.name,
+        localField: 'createdBy',
+        foreignField: '_id',
+        pipeline: [{ $project: { name: 1, email: 1, role: 1 } }],
+        as: 'createdBy'
+      }
+    },
+    { $unwind: { path: '$createdBy', preserveNullAndEmptyArrays: true } },
+    {
+      $lookup: {
+        from: User.collection.name,
+        localField: 'assignee',
+        foreignField: '_id',
+        pipeline: [{ $project: { name: 1, email: 1, role: 1, isActive: 1 } }],
+        as: 'assignee'
+      }
+    },
+    { $unwind: { path: '$assignee', preserveNullAndEmptyArrays: true } }
+  );
+  return pipeline;
+}
+
+// Scope in MongoDB before filtering, sorting, paginating, or counting any ticket data.
+async function listTickets(user, options) {
+  const filter = ticketListFilter(user, options);
   const [tickets, total] = await Promise.all([
-    Ticket.find(filter)
-      .select('-activities')
-      .sort({ createdAt: -1, _id: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .populate('createdBy', 'name email role')
-      .populate('assignee', 'name email role isActive'),
+    Ticket.aggregate(ticketListPipeline(filter, options)).allowDiskUse(true),
     Ticket.countDocuments(filter)
   ]);
   return {
     tickets: tickets.map((ticket) => toPublicTicket(ticket, { includeActivities: false })),
-    pagination: { page, limit, total, pages: Math.ceil(total / limit) }
+    pagination: {
+      page: options.page,
+      limit: options.limit,
+      total,
+      pages: Math.ceil(total / options.limit)
+    }
   };
+}
+
+async function getTicketFilterOptions(user) {
+  const options = {
+    statuses: TICKET_STATUSES,
+    priorities: TICKET_PRIORITIES,
+    categories: TICKET_CATEGORIES,
+    assignees: []
+  };
+  if (!['administrator', 'support_manager'].includes(user.role)) return options;
+
+  // Include inactive agents only while they are still assigned to a ticket managers can inspect.
+  const assignedIds = await Ticket.distinct('assignee', { assignee: { $ne: null } });
+  const agents = await User.find({
+    role: 'support_agent',
+    $or: [{ isActive: true }, { _id: { $in: assignedIds } }]
+  })
+    .select('name role isActive')
+    .sort({ name: 1, _id: 1 });
+  options.assignees = [
+    { id: 'unassigned', name: 'Unassigned', isActive: true },
+    ...agents.map((agent) => ({
+      id: agent.id,
+      name: agent.name,
+      isActive: agent.isActive
+    }))
+  ];
+  return options;
 }
 
 async function getTicket(ticketId, user) {
@@ -452,6 +588,7 @@ module.exports = {
   createTicket,
   generateTicketId,
   getTicket,
+  getTicketFilterOptions,
   listEligibleAssignees,
   listTickets,
   toPublicTicket,

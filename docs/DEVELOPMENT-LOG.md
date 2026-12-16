@@ -325,3 +325,42 @@ Manual results are based on developer-reported browser checks.
 Existing Mongoose deprecation warnings remain non-blocking.
 Previously documented architectural and testing limitations remain.
 No additional CodeZero session was used for independent verification.
+
+## Phase 7 — dashboards, ticket search, and analytics
+
+- Added role-scoped dashboard summaries, bounded activity/attention feeds,
+  workload and administrator user counts, and response/resolution SLA
+  obligation analytics.
+- Added ticket search, validated filters, severity sorting, deterministic
+  pagination, and role-safe filter options; updated the dashboard and ticket
+  list interfaces for all supported roles.
+- Kept active-ticket counts consistent across roles (`open`, `assigned`,
+  `in_progress`, `pending`) while reporting pending as a subset.
+- Classified response obligations and each resolution cycle independently
+  using stored SLA snapshots and deadlines. Approaching windows use the final
+  25% of the original duration, capped at 24 hours; the four completion/
+  outstanding states are mutually exclusive, and completed compliance is
+  unavailable when there are no completed obligations.
+- Explicitly materialized MongoDB ObjectIds in aggregation scopes and reused
+  the role visibility rules for ordinary queries. Dashboard detail lookups
+  reapply the current visibility scope.
+- Added indexes, API and regression tests, and updated the API reference,
+  feature map, decisions, README, and testing notes.
+- Isolated the ticket API integration test in a per-run database after the
+  full suite exposed cross-test database contamination.
+
+Verification results are recorded in `docs/TESTING.md` and the separate
+`docs/COPILOT-ACTIVITY-LOG.md`. No Phase 8 work was performed.
+
+### Phase 7 independent verification and corrections
+
+- Independently verified all 64 backend and 26 frontend tests.
+- Successfully built the frontend: 63 modules in 981 ms.
+- Completed manual browser verification across all four roles.
+- Strengthened the isolated ticket test database cleanup guard.
+- Reran the complete backend suite successfully after the correction.
+- Corrected documentation placement and trailing whitespace.
+- Updated verification records without changing earlier phase attribution.
+- No additional Copilot session was used.
+
+Final safety correction: Both ticket and dashboard integration test database cleanup guards were strengthened. The complete backend suite subsequently passed all 64 tests, with zero failures or skips.

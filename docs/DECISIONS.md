@@ -190,3 +190,39 @@
   and logged; operational dead-letter/reconciliation tooling is not included.
   API reads revalidate access, so old notification rows do not become visible
   merely because they were created before a role change or reassignment.
+
+## Phase 7 — dashboards, ticket search, and analytics
+
+- **Authorization-first analytics:** Dashboard and ticket-list aggregations
+  begin with the same role-scoped ticket visibility rules as ordinary queries.
+  Aggregation predicates materialize authenticated IDs as BSON ObjectIds
+  explicitly because Mongoose does not cast aggregation stages. Administrator
+  user summaries return role/status counts only; support-agent names are
+  joined only for manager/administrator workload views.
+- **Bounded search and listing:** Ticket search is case-insensitive literal
+  substring matching over the public ID, title, and description, with
+  metacharacters escaped and input limited to 100 characters. Existing
+  authorization scopes and server-side pagination apply before results are
+  returned. A text index was not introduced because it would change substring
+  matching semantics. New update-date indexes support the requested
+  deterministic update-time sorts; no combinatorial filter indexes were
+  added.
+- **Active ticket meaning:** Across all roles, active includes `open`,
+  `assigned`, `in_progress`, and `pending`. Pending is also shown as a
+  separately labeled subset, not subtracted from active totals.
+- **SLA obligation accounting:** Response is one obligation per tracked
+  ticket; resolution is one obligation per stored cycle, including reopened
+  cycles. Completed-on-time, completed-late, outstanding-pending, and
+  outstanding-overdue are mutually exclusive states. Compliance is
+  completed-on-time divided by all completed obligations and is unavailable
+  when the completed denominator is zero. Legacy records without snapshots
+  do not enter the compliance denominator.
+- **Approaching SLA window:** The approaching period starts in the final 25%
+  of the original applicable policy duration, capped at 24 hours. Response
+  and resolution calculations use their respective stored snapshot durations
+  and deadlines; current policy edits do not rewrite historical obligations.
+- **Dashboard bounds:** Recent ticket lists and event metadata are bounded.
+  Activity output excludes change payloads and comment bodies; internal notes
+  are not searched or included in analytics. Breach-ticket counts are
+  distinct per ticket even when multiple resolution cycles or escalation
+  events exist.

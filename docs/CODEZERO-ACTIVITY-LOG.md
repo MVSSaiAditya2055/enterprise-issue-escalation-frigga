@@ -1,5 +1,7 @@
 # CodeZero Activity Log
 
+CodeZero assistance ended after Phase 6 because the organisation allowance was exhausted; Phase 7 and subsequent GitHub Copilot-assisted work are recorded separately in [COPILOT-ACTIVITY-LOG.md](./COPILOT-ACTIVITY-LOG.md).
+
 ## Authentication and API foundation hardening
 
 - **Objective:** Fix the API JSON 404, stale `/auth/me` token cleanup, and

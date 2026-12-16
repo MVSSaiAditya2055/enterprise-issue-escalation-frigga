@@ -1,15 +1,33 @@
+const mongoose = require('mongoose');
+
+function userObjectId(user) {
+  const id = user?._id || user?.id;
+  if (id instanceof mongoose.Types.ObjectId) return id;
+  if (typeof id !== 'string' || !mongoose.isValidObjectId(id)) {
+    throw new TypeError('An authenticated user with a valid MongoDB ObjectId is required.');
+  }
+  return new mongoose.Types.ObjectId(id);
+}
+
+// Keep ordinary-query and aggregation scopes identical while materializing a BSON ObjectId explicitly.
 function visibilityFilter(user) {
-  if (user.role === 'employee') return { createdBy: user._id };
+  const userId = userObjectId(user);
+  if (user.role === 'employee') return { createdBy: userId };
   if (user.role === 'support_agent') {
-    return { $or: [{ assignee: user._id }, { createdBy: user._id }] };
+    return { $or: [{ assignee: userId }, { createdBy: userId }] };
   }
   return {};
 }
 
 function accessFilter(user, access = 'view') {
   if (access === 'status' && user.role === 'support_agent') {
-    return { assignee: user._id };
+    return { assignee: userObjectId(user) };
   }
+  return visibilityFilter(user);
+}
+
+// Aggregation predicates are not Mongoose-cast, so use ObjectIds explicitly in every scope.
+function aggregationVisibilityFilter(user) {
   return visibilityFilter(user);
 }
 
@@ -40,8 +58,10 @@ function isCurrentAssignee(ticket, user) {
 
 module.exports = {
   accessFilter,
+  aggregationVisibilityFilter,
   canAccessTicket,
   isCurrentAssignee,
   ticketFilter,
+  userObjectId,
   visibilityFilter
 };

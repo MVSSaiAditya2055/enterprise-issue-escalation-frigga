@@ -80,11 +80,33 @@ test('ticket IDs and pagination reject malformed and unsafe values', () => {
   assert.equal(validateTicketId('RN-0123456789ABCDEFGH'), 'A valid ticket ID is required.');
   assert.equal(validateTicketId('RN-0123456789ABCDEF'), null);
   assert.equal(validateTicketListQuery({ page: '2', limit: '100' }), null);
+  assert.equal(validateTicketListQuery({
+    search: 'vpn.$',
+    status: 'pending',
+    priority: 'urgent',
+    category: 'network',
+    assignee: 'unassigned',
+    sortBy: 'priority',
+    sortOrder: 'desc'
+  }), null);
+  assert.equal(validateTicketListQuery({
+    assignee: '0123456789abcdef01234567',
+    sortBy: 'updatedAt',
+    sortOrder: 'asc'
+  }), null);
   assert.match(validateTicketListQuery({ page: ['1'] }), /strings/i);
   assert.match(validateTicketListQuery({ page: '9007199254740992' }), /safe/i);
   assert.match(validateTicketListQuery({ page: '9007199254740991', limit: '100' }), /offset/i);
   assert.match(validateTicketListQuery({ limit: '101' }), /between 1 and 100/i);
   assert.match(validateTicketListQuery({ sort: 'createdAt' }), /unsupported/i);
+  assert.match(validateTicketListQuery({ search: 'x'.repeat(101) }), /100 characters/i);
+  assert.match(validateTicketListQuery({ search: ['unsafe'] }), /strings/i);
+  assert.match(validateTicketListQuery({ status: 'deleted' }), /status/i);
+  assert.match(validateTicketListQuery({ priority: 'critical' }), /priority/i);
+  assert.match(validateTicketListQuery({ category: 'secret' }), /category/i);
+  assert.match(validateTicketListQuery({ assignee: '$ne' }), /assignee/i);
+  assert.match(validateTicketListQuery({ sortBy: 'passwordHash' }), /sortBy/i);
+  assert.match(validateTicketListQuery({ sortOrder: 'sideways' }), /sortOrder/i);
   assert.equal(validateEligibleAssigneeListQuery({ page: '1', limit: '50' }), null);
   assert.match(validateEligibleAssigneeListQuery({ page: '0' }), /safe/i);
 });

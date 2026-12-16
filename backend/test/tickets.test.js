@@ -23,6 +23,7 @@ test('ticket assignment, lifecycle, history, and version checks respect roles', 
   const createdUserIds = [];
   const createdTicketIds = [];
   const unique = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const isolatedTicketDatabase = `${testDatabaseName}_tickets_${process.pid}_${Date.now()}`;
   const secret = process.env.JWT_SECRET;
   assert.ok(secret && secret.length >= 32, 'JWT_SECRET must be configured for database-backed ticket tests.');
 
@@ -65,8 +66,8 @@ test('ticket assignment, lifecycle, history, and version checks respect roles', 
 
   try {
     validateDatabaseIsolation(testUri, process.env.MONGODB_URI);
-    await mongoose.connect(testUri);
-    assert.equal(mongoose.connection.name.toLowerCase(), testDatabaseName.toLowerCase());
+    await mongoose.connect(testUri, { dbName: isolatedTicketDatabase });
+    assert.equal(mongoose.connection.name.toLowerCase(), isolatedTicketDatabase.toLowerCase());
     assert.notEqual(mongoose.connection.name.toLowerCase(), developmentDatabaseName.toLowerCase());
     await User.ensureBootstrapAdminIndex();
     await User.init();
@@ -99,6 +100,91 @@ test('ticket assignment, lifecycle, history, and version checks respect roles', 
     assert.equal(ticket.version, 0);
     assert.deepEqual(ticket.activities.map((event) => event.eventType), ['ticket_created']);
     assert.equal(ticket.activities[0].actor.id, employee.id);
+    const combinedSearch = await as(employee, 'get', '/api/tickets').query({
+      search: 'Assignment lifecycle',
+      status: 'open',
+      priority: 'high',
+      category: 'account_access',
+      sortBy: 'updatedAt',
+      sortOrder: 'desc'
+    });
+    assert.equal(combinedSearch.status, 200);
+    assert.equal(combinedSearch.body.data.pagination.total, 1);
+    assert.equal(combinedSearch.body.data.tickets[0].ticketId, ticket.ticketId);
+    assert.equal(combinedSearch.body.data.tickets[0].createdBy.id, employee.id);
+    assert.equal(Object.hasOwn(combinedSearch.body.data.tickets[0], 'activities'), false);
+    const publicIdSearch = await as(employee, 'get', '/api/tickets').query({ search: ticket.ticketId });
+    const descriptionSearch = await as(employee, 'get', '/api/tickets').query({ search: 'detailed report' });
+    assert.equal(publicIdSearch.body.data.pagination.total, 1);
+    assert.equal(publicIdSearch.body.data.tickets[0].ticketId, ticket.ticketId);
+    assert.ok(descriptionSearch.body.data.tickets.some((item) => item.ticketId === ticket.ticketId));
+    assert.equal((await as(employee, 'get', '/api/tickets').query({ assignee: 'unassigned' })).status, 403);
+    assert.equal((await as(employee, 'get', '/api/tickets').query({ status: 'not-a-status' })).status, 400);
+    const unassignedFilter = await as(manager, 'get', '/api/tickets').query({
+      search: 'Assignment lifecycle',
+      assignee: 'unassigned'
+    });
+    assert.equal(unassignedFilter.body.data.pagination.total, 1);
+    const managerFilterOptions = await as(manager, 'get', '/api/tickets/filter-options');
+    assert.equal(managerFilterOptions.status, 200);
+    assert.ok(managerFilterOptions.body.data.assignees.some((option) => option.id === 'unassigned'));
+    assert.equal(
+      managerFilterOptions.body.data.assignees.some((option) => (
+        Object.keys(option).some((key) => !['id', 'name', 'isActive'].includes(key))
+      )),
+      false
+    );
+    const employeeFilterOptions = await as(employee, 'get', '/api/tickets/filter-options');
+    assert.equal(employeeFilterOptions.status, 200);
+    assert.deepEqual(employeeFilterOptions.body.data.assignees, []);
+
+    const literalSearchTicket = await createTicket(employee, 'Literal [filter] ($1) search');
+    const literalSearch = await as(employee, 'get', '/api/tickets').query({
+      search: '[filter] ($1)',
+      status: 'open',
+      priority: 'high',
+      category: 'account_access'
+    });
+    assert.equal(literalSearch.status, 200);
+    assert.equal(literalSearch.body.data.pagination.total, 1);
+    assert.equal(literalSearch.body.data.tickets[0].ticketId, literalSearchTicket.ticketId);
+    const hiddenSearch = await as(otherEmployee, 'get', '/api/tickets').query({
+      search: '[filter] ($1)'
+    });
+    assert.equal(hiddenSearch.status, 200);
+    assert.equal(hiddenSearch.body.data.pagination.total, 0);
+
+    const severityTickets = [];
+    for (const priority of ['low', 'medium', 'high', 'urgent']) {
+      const priorityTicket = await createTicket(employee, `Severity probe ${priority}`);
+      const updatedPriority = await as(employee, 'patch', `/api/tickets/${priorityTicket.ticketId}`)
+        .send({ priority, expectedVersion: priorityTicket.version });
+      assert.equal(updatedPriority.status, 200);
+      severityTickets.push({ priority, ticketId: priorityTicket.ticketId });
+    }
+    const severityList = await as(employee, 'get', '/api/tickets').query({
+      search: 'Severity probe',
+      sortBy: 'priority',
+      sortOrder: 'desc'
+    });
+    assert.deepEqual(
+      severityList.body.data.tickets.map((item) => item.priority),
+      ['urgent', 'high', 'medium', 'low']
+    );
+    const severityPages = await Promise.all([1, 2].map((page) => (
+      as(employee, 'get', '/api/tickets').query({
+        search: 'Severity probe',
+        sortBy: 'priority',
+        sortOrder: 'desc',
+        page,
+        limit: 2
+      })
+    )));
+    assert.deepEqual(
+      severityPages.flatMap((response) => response.body.data.tickets.map((item) => item.ticketId)),
+      severityList.body.data.tickets.map((item) => item.ticketId)
+    );
+    assert.deepEqual(severityTickets.map(({ priority }) => priority), ['low', 'medium', 'high', 'urgent']);
     assert.equal((await as(agent, 'get', `/api/tickets/${ticket.ticketId}`)).status, 404);
     assert.equal((await as(otherEmployee, 'get', `/api/tickets/${ticket.ticketId}`)).status, 404);
 
@@ -134,6 +220,11 @@ test('ticket assignment, lifecycle, history, and version checks respect roles', 
       agent.id
     );
     assert.equal(JSON.stringify(assigned.body).includes('passwordHash'), false);
+    const assignedFilter = await as(manager, 'get', '/api/tickets').query({
+      search: 'Assignment lifecycle',
+      assignee: agent.id
+    });
+    assert.equal(assignedFilter.body.data.pagination.total, 1);
 
     const agentList = await as(agent, 'get', '/api/tickets');
     assert.ok(agentList.body.data.tickets.some((item) => item.ticketId === ticket.ticketId));
@@ -216,6 +307,10 @@ test('ticket assignment, lifecycle, history, and version checks respect roles', 
     assert.equal(initiallyAssigned.status, 200);
     await User.updateOne({ _id: retiringAgent._id }, { $set: { isActive: false } });
     assert.equal((await as(retiringAgent, 'get', `/api/tickets/${inactiveCurrentTicket.ticketId}`)).status, 401);
+    const inactiveFilterOption = await as(manager, 'get', '/api/tickets/filter-options');
+    assert.ok(inactiveFilterOption.body.data.assignees.some((option) => (
+      option.id === retiringAgent.id && option.isActive === false
+    )));
     const safelyReassigned = await assign(manager, initiallyAssigned.body.data.ticket, secondAgent);
     assert.equal(safelyReassigned.status, 200);
     assert.equal(safelyReassigned.body.data.ticket.assignee.id, secondAgent.id);
@@ -283,7 +378,15 @@ test('ticket assignment, lifecycle, history, and version checks respect roles', 
         await User.deleteMany({ _id: { $in: createdUserIds } });
       }
     } finally {
-      await mongoose.disconnect();
+      // Drop only the isolated database created for this test run.
+      if (
+        mongoose.connection.readyState === 1 &&
+        mongoose.connection.name.toLowerCase() === isolatedTicketDatabase.toLowerCase() &&
+        mongoose.connection.name.toLowerCase() !== developmentDatabaseName.toLowerCase()
+      ) {
+        await mongoose.connection.dropDatabase();
+      }
+        await mongoose.disconnect();
+      }
     }
-  }
 });

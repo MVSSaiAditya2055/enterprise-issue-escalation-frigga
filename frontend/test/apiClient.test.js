@@ -34,6 +34,23 @@ test('apiRequest sends the supplied bearer token to administrator endpoints', as
   assert.equal(requestOptions.options.headers.Authorization, 'Bearer admin-session-token');
 });
 
+test('apiRequest sends the supplied bearer token to the role-specific dashboard endpoint', async () => {
+  let requestOptions;
+  globalThis.fetch = async (url, options) => {
+    requestOptions = { url, options };
+    return new Response(JSON.stringify({
+      success: true,
+      data: { role: 'support_agent' },
+      error: null
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  await apiRequest('/dashboard', { token: 'dashboard-session-token' });
+
+  assert.equal(requestOptions.url.endsWith('/dashboard'), true);
+  assert.equal(requestOptions.options.headers.Authorization, 'Bearer dashboard-session-token');
+});
+
 test('apiRequest sends the supplied bearer token to SLA policy endpoints', async () => {
   let requestOptions;
   globalThis.fetch = async (url, options) => {

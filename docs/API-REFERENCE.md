@@ -218,11 +218,96 @@ Available to all active roles. `page` must be a positive safe integer and
 `limit` must be 1–100; unsafe offsets are rejected with **400**. Employees
 receive only their own tickets. Support agents receive their assigned tickets
 and their own created tickets. Managers and administrators receive the full
-queue.
+queue. Existing requests without additional parameters retain the default
+creation-date/ID descending order and response shape.
+
+Optional query parameters:
+
+| Parameter | Accepted values and behavior |
+| --- | --- |
+| `search` | Case-insensitive literal substring over public ticket ID, title, and description; at most 100 characters. Regex metacharacters are escaped. |
+| `status` | One of `open`, `assigned`, `in_progress`, `pending`, `resolved`, `closed`. |
+| `priority` | One of `low`, `medium`, `high`, `urgent`. |
+| `category` | One of `account_access`, `hardware`, `software`, `network`, `other`. |
+| `assignee` | A MongoDB user ID or `unassigned`; manager/administrator only. Employees and agents receive **403** if they request this filter. |
+| `sortBy` | `createdAt` (default), `updatedAt`, or `priority`. |
+| `sortOrder` | `asc` or `desc` (default). |
+
+Filters combine. Invalid, repeated/non-string, unknown, or out-of-range values
+return **400**. Visibility restrictions are applied before search, filters,
+counting, sorting, and pagination. Priority order follows business severity:
+ascending is low → medium → high → urgent; descending reverses that order.
+Equal sort values use creation time and `_id` as deterministic tie-breakers.
 
 **200** returns `{ "tickets": [ticket, ...], "pagination": { "page", "limit",
-"total", "pages" } }`, sorted by creation time and ID in descending order.
-The response omits each ticket's `activities` field.
+"total", "pages" }`; `total` reflects all matching tickets before
+pagination. List tickets continue to omit `activities`.
+
+### `GET /tickets/filter-options`
+
+Available to all active roles. It returns the supported `statuses`,
+`priorities`, and `categories`. `assignees` is empty for employees and agents.
+Managers and administrators receive safe support-agent IDs/names and active
+state, including inactive agents only while they are still assigned to a
+ticket, plus the `unassigned` option. No email, password, or unrelated user
+fields are returned.
+
+### `GET /dashboard`
+
+Available to all active roles. The server derives the role and identity from
+the authenticated account and scopes each aggregation to that role's current
+ticket visibility. The response includes `role` and role-specific data:
+
+- **Employee:** `tickets` (`total`, `open`, `active`, `pending`, `resolved`,
+  `closed`), `byStatus`, `byPriority`, five `recentTickets`, and bounded
+  `recentActivity`.
+- **Support agent:** `assigned` (`total`, `active`, `pending`, `resolved`,
+  `byStatus`, `byPriority`, `sla`, and five recently updated assigned
+  tickets), `personallyCreated.total`, and bounded `recentActivity`.
+  Assigned and personally-created counts are separate measures and can
+  overlap.
+- **Support manager:** system-wide `tickets` (`total`, `active`, `pending`,
+  `unassignedActive`), `byStatus`, `byPriority`, `byCategory`,
+  `workloadByAgent`, `sla`, up to ten `attentionTickets`, and bounded
+  `recentActivity`.
+- **Administrator:** the manager fields plus `usersByRole`, with active and
+  inactive counts for each role; no user PII is included in those counts.
+
+Across all roles, active tickets are `open`, `assigned`, `in_progress`, and
+`pending`; `pending` is also reported as a subset. Manager/administrator
+`workloadByAgent` reports assigned total, active, pending, and resolved
+counts. Inactive agents with remaining assignments are labeled inactive;
+missing user references are represented as unavailable rather than exposing
+other account data.
+
+The SLA response contains `response` and `resolution` obligation summaries,
+each with `completedOnTime`, `completedLate`, `completed`,
+`outstandingPending`, `outstandingOverdue`, `approaching`, and
+`complianceRate`. Response is one obligation per ticket; resolution is one
+obligation per stored cycle, including every reopened cycle. The four
+obligation states are mutually exclusive. A completed timestamp at or after
+its deadline is late. An uncompleted obligation at or past its deadline is
+overdue. Legacy tickets without an SLA snapshot are reported separately in
+`sla.tickets.withoutSla` and are not included in the compliance denominator.
+
+`complianceRate` is completed-on-time divided by all completed obligations
+(completed-on-time plus completed-late); it is `null` when no obligation is
+completed. Pending, overdue, and legacy obligations are never treated as
+compliant. An obligation is “approaching” only while outstanding and before
+its deadline, within the final 25% of its original policy duration, capped at
+24 hours. Response and resolution windows use their respective duration
+values from the captured policy snapshot and their stored deadlines.
+
+`sla.tickets.responseBreach`, `resolutionBreach`, and `anyBreach` count
+distinct tickets; a ticket with several breached resolution cycles is counted
+once. These include outstanding obligations whose deadline has passed even
+if the periodic monitor has not yet persisted a breach. `escalated` is the
+distinct number of tickets with escalation records; `escalationEvents` counts
+the records themselves. `attentionTickets` are active tickets with an
+overdue or approaching SLA obligation, or unassigned high/urgent priority.
+The activity feed exposes only event metadata from the 50 most recently
+updated visible tickets and is capped at ten events; it omits change payloads,
+comment bodies, and internal notes.
 
 ### `GET /tickets/eligible-assignees?page=1&limit=25`
 
