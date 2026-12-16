@@ -220,5 +220,71 @@ backend processes can independently scan and race safely through conditional
 single-document writes, but scheduling is not coordinated across them. SLA
 deadlines use elapsed calendar time, not business hours, and first response is
 the first `assigned → in_progress` status transition because comments are not
-implemented. Mounted React component integration tests are not part of the
-current frontend test setup.
+implemented in Phase 5. Mounted React component integration tests are not part
+of the current frontend test setup.
+
+## Phase 6 verification
+
+| Command | Result |
+| --- | --- |
+| `npm test` | **CodeZero-run:** 59 passed, 0 failed, 0 skipped; 11,280.6187 ms. |
+| `npm test -w frontend` | **CodeZero-run:** 23 passed, 0 failed, 0 skipped; 370.9538 ms. |
+| `npm run build -w frontend` | **CodeZero-run:** successful; 62 modules transformed in 4.89 seconds. |
+| `git diff --check` | **CodeZero-run:** passed. |
+
+Phase 6 backend automated coverage includes comment creation and strict
+validation, protected-field rejection, employee ownership and internal-note
+privacy, comment pagination, closed-ticket rejection, assignment notifications,
+notification access after reassignment and role changes, inactive-account
+handling, notification ownership, read idempotence, unread counts, and
+dispatcher interval/overlap/shutdown/recovery. The isolated integration test
+injects a notification storage failure after comment persistence, verifies the
+comment API remains successful, and confirms pending intent retry and
+recipient/event duplicate prevention. SLA integration tests verify one
+logical notification per recipient for response and resolution breaches,
+repeated monitor idempotence, and a distinct reopened resolution-cycle event.
+Phase 6 Mongo-backed tests use database names derived from the configured
+isolated `MONGODB_TEST_URI`; they do not clear or write to the development
+database.
+
+Frontend automation covers internal-note role/status control logic, safe
+notification ticket paths, and explicit bearer-token handling for comment and
+notification API calls. There are no mounted React component integration or
+browser end-to-end tests. At the end of CodeZero implementation, no independent developer verification or manual
+browser testing has been reported for Phase 6.
+
+Remaining limitations: the dispatcher is process-local; standalone MongoDB
+cannot atomically write a ticket/comment and a separate notification; source
+intents support retry but notifications may be delayed after partial failure.
+A ticket close may race after the comment endpoint's open-status check but
+before the separate comment insert. Failed intents have no dead-letter
+workflow, notification rows have no automatic retention, and no external
+notification transport is included. Historical SLA limitations remain:
+elapsed calendar-time deadlines, the `assigned → in_progress` first-response
+proxy, and no mounted React component integration tests.
+
+### Phase 6 - Independent developer verification
+
+- Backend: 59/59 tests passed in 6052.09 ms.
+- Frontend: 23/23 tests passed in 289.4715 ms.
+- Total: 82 passed, 0 failed, 0 skipped.
+- Production build: 62 modules transformed in 1.41 seconds.
+- Git diff whitespace check passed.
+
+Manual browser verification completed successfully for:
+- Employee public comment creation and persistence.
+- Assignment notifications and actor exclusion.
+- Support agent public comments and internal notes.
+- Employee internal-note privacy.
+- Individual and bulk notification read operations.
+- Reassignment notifications and former assignee access revocation.
+- SLA escalation notifications without reported duplicates.
+- Closed-ticket comment restrictions and closure notifications.
+
+The Urgent SLA policy was restored to 30 response
+and 240 resolution minutes after testing.
+
+Manual results are based on developer-reported browser checks.
+Existing Mongoose deprecation warnings remain non-blocking.
+Previously documented architectural and testing limitations remain.
+No additional CodeZero session was used for independent verification.

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import NotificationNavLink from '../components/NotificationNavLink';
 
 const ROLE_LABELS = {
   administrator: 'Administrator',
@@ -26,6 +27,7 @@ export default function DashboardPage() {
         <div className="account-menu">
           <Link to="/tickets">{user.role === 'employee' ? 'My tickets' : 'Tickets'}</Link>
           <Link to="/tickets/new">Create ticket</Link>
+          <NotificationNavLink />
           {user.role === 'administrator' && <Link to="/admin/users">User management</Link>}
           {user.role === 'administrator' && <Link to="/admin/sla-policies">SLA policies</Link>}
           <span>{user.name}</span>

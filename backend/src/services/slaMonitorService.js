@@ -1,4 +1,5 @@
 const Ticket = require('../models/Ticket');
+const notificationService = require('./notificationService');
 const {
   activeResolutionCycle,
   activitiesForBreach,
@@ -13,6 +14,8 @@ const RESOLUTION_STATUSES = ['open', 'assigned', 'in_progress', 'pending'];
 
 async function persistResponseBreach(ticket, breach) {
   // Compare version, status, deadline, and unset breach together so a concurrent response wins cleanly.
+  const activities = activitiesForBreach(breach);
+  activities[0].notificationIntent = notificationService.createSlaNotificationIntent(ticket, breach);
   const updated = await Ticket.findOneAndUpdate(
     {
       $and: [
@@ -33,18 +36,21 @@ async function persistResponseBreach(ticket, breach) {
         }
       },
       $push: {
-        activities: { $each: activitiesForBreach(breach) },
+        activities: { $each: activities },
         'sla.escalations': { $each: [escalationRecord(breach)] }
       },
       $inc: { __v: 1 }
     },
     { returnDocument: 'after', runValidators: true }
   );
+  if (updated) await attemptNotificationDispatch(ticket._id);
   return Boolean(updated);
 }
 
 async function persistResolutionBreach(ticket, cycle, breach) {
   // Match the exact still-active cycle; an update/reopen racing this scan invalidates its snapshot.
+  const activities = activitiesForBreach(breach);
+  activities[0].notificationIntent = notificationService.createSlaNotificationIntent(ticket, breach);
   const updated = await Ticket.findOneAndUpdate(
     {
       $and: [
@@ -72,14 +78,24 @@ async function persistResolutionBreach(ticket, cycle, breach) {
         }
       },
       $push: {
-        activities: { $each: activitiesForBreach(breach) },
+        activities: { $each: activities },
         'sla.escalations': { $each: [escalationRecord(breach)] }
       },
       $inc: { __v: 1 }
     },
     { returnDocument: 'after', runValidators: true }
   );
+  if (updated) await attemptNotificationDispatch(ticket._id);
   return Boolean(updated);
+}
+
+async function attemptNotificationDispatch(ticketId) {
+  try {
+    await notificationService.dispatchTicketIntents(ticketId);
+  } catch (error) {
+    // Breach persistence is authoritative; the pending activity intent remains retryable.
+    console.error('SLA notification delivery deferred:', { ticketId, error });
+  }
 }
 
 async function scanDueTickets(now) {
@@ -92,7 +108,7 @@ async function scanDueTickets(now) {
     'sla.responseDeadlineAt': { $lte: now },
     'sla.firstResponseAt': null,
     'sla.responseBreach': null
-  }).select('_id __v status sla').cursor();
+  }).select('_id __v status sla ticketId createdBy assignee').cursor();
 
   for await (const ticket of responseCandidates) {
     const breach = dueResponseBreach(ticket.sla, now);
@@ -104,7 +120,7 @@ async function scanDueTickets(now) {
     'sla.resolutionCycles': {
       $elemMatch: { deadlineAt: { $lte: now }, resolvedAt: null, breach: null }
     }
-  }).select('_id __v status sla').cursor();
+  }).select('_id __v status sla ticketId createdBy assignee').cursor();
 
   for await (const ticket of resolutionCandidates) {
     const cycle = activeResolutionCycle(ticket.sla);

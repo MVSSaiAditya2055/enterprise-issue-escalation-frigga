@@ -66,6 +66,34 @@ test('apiRequest sends the supplied bearer token to ticket endpoints', async () 
   assert.equal(requestOptions.options.headers.Authorization, 'Bearer ticket-session-token');
 });
 
+test('apiRequest sends the supplied bearer token to comment and notification endpoints', async () => {
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return new Response(JSON.stringify({
+      success: true,
+      data: {},
+      error: null
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  await apiRequest('/tickets/RN-0123456789ABCDEF/comments', {
+    token: 'comment-session-token',
+    method: 'POST',
+    body: JSON.stringify({ content: 'Public update', visibility: 'public' })
+  });
+  await apiRequest('/notifications?page=1&limit=25', { token: 'notification-session-token' });
+  await apiRequest('/notifications/65f012345678901234567890/read', {
+    token: 'notification-session-token',
+    method: 'PATCH'
+  });
+
+  assert.equal(requests.length, 3);
+  assert.equal(requests[0].options.headers.Authorization, 'Bearer comment-session-token');
+  assert.equal(requests[1].options.headers.Authorization, 'Bearer notification-session-token');
+  assert.equal(requests[2].options.headers.Authorization, 'Bearer notification-session-token');
+});
+
 test('apiRequest preserves a JSON API error message', async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({
     success: false,

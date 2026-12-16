@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 const test = require('node:test');
 const request = require('supertest');
 const createApp = require('../src/app');
+const Notification = require('../src/models/Notification');
 const Ticket = require('../src/models/Ticket');
 const User = require('../src/models/User');
 const { initializeDefaultPolicies } = require('../src/services/slaPolicyService');
@@ -275,6 +276,7 @@ test('ticket assignment, lifecycle, history, and version checks respect roles', 
   } finally {
     try {
       if (createdTicketIds.length && mongoose.connection.readyState === 1) {
+        await Notification.deleteMany({ ticket: { $in: createdTicketIds } });
         await Ticket.deleteMany({ _id: { $in: createdTicketIds } });
       }
       if (createdUserIds.length && mongoose.connection.readyState === 1) {

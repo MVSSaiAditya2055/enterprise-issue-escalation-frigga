@@ -1,4 +1,4 @@
-const { randomBytes } = require('node:crypto');
+const { randomBytes, randomUUID } = require('node:crypto');
 const Ticket = require('../models/Ticket');
 const User = require('../models/User');
 const SlaPolicy = require('../models/SlaPolicy');
@@ -12,6 +12,13 @@ const {
   escalationRecord,
   publicSla
 } = require('./ticketSla');
+const notificationService = require('./notificationService');
+const {
+  accessFilter,
+  isCurrentAssignee,
+  ticketFilter,
+  visibilityFilter
+} = require('../utils/ticketAccess');
 const { currentTicketVersion, ticketVersionFilter } = require('../utils/ticketVersion');
 
 const BASE32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -87,28 +94,36 @@ function toPublicTicket(ticket, { includeActivities = true } = {}) {
   return result;
 }
 
-function visibilityFilter(user) {
-  if (user.role === 'employee') return { createdBy: user._id };
-  if (user.role === 'support_agent') {
-    // Agents can see their assigned tickets and tickets they personally created, but no unrelated tickets.
-    return { $or: [{ assignee: user._id }, { createdBy: user._id }] };
-  }
-  return {};
-}
-
-function accessFilter(user, access = 'view') {
-  if (access === 'status' && user.role === 'support_agent') {
-    return { assignee: user._id };
-  }
-  return visibilityFilter(user);
-}
-
-function ticketFilter(ticketId, user, access = 'view') {
-  return { ticketId: ticketId.toUpperCase(), ...accessFilter(user, access) };
-}
-
 function makeActivity(eventType, actor, changes = [], occurredAt = new Date()) {
   return { eventType, actorType: 'user', actor: actor._id, occurredAt, changes };
+}
+
+function addNotificationIntent(activity, ticket, {
+  type,
+  message,
+  recipientIds = [],
+  audienceRoles = [],
+  actorId = null
+}) {
+  activity.notificationIntent = notificationService.createNotificationIntent({
+    eventKey: `ticket:${ticket._id}:activity:${randomUUID()}`,
+    type,
+    message,
+    recipientIds,
+    audienceRoles,
+    excludedUserId: actorId,
+    createdAt: activity.occurredAt
+  });
+  return activity;
+}
+
+async function attemptTicketNotificationDispatch(ticketId) {
+  try {
+    await notificationService.dispatchTicketIntents(ticketId);
+  } catch (error) {
+    // The ticket mutation already committed; leave its intent pending for the dispatcher retry.
+    console.error('Ticket notification delivery deferred:', { ticketId, error });
+  }
 }
 
 function populatedTicketQuery(query) {
@@ -116,11 +131,6 @@ function populatedTicketQuery(query) {
     .populate('createdBy', 'name email role')
     .populate('assignee', 'name email role isActive')
     .populate('activities.actor', 'name role');
-}
-
-function isCurrentAssignee(ticket, user) {
-  const assigneeId = ticket.assignee?._id || ticket.assignee;
-  return assigneeId && assigneeId.toString() === user._id.toString();
 }
 
 // Retry only a ticketId unique-index collision; unrelated database errors remain visible.
@@ -298,6 +308,12 @@ async function updateTicketStatus(ticketId, nextStatus, user, expectedVersion, n
   const events = [makeActivity(statusEventType(ticket.status, nextStatus), user, [
     { field: 'status', previous: ticket.status, next: nextStatus }
   ], now)];
+  addNotificationIntent(events[0], ticket, {
+    type: 'ticket_status_changed',
+    message: `Ticket ${ticket.ticketId} status changed to ${nextStatus.replaceAll('_', ' ')}.`,
+    recipientIds: [ticket.createdBy, ticket.assignee],
+    actorId: user._id
+  });
   const set = { status: nextStatus };
   const append = {};
   const arrayFilters = [];
@@ -312,7 +328,12 @@ async function updateTicketStatus(ticketId, nextStatus, user, expectedVersion, n
         detectedAt: responseBreach.detectedAt
       };
       escalations.push(escalationRecord(responseBreach));
-      events.push(...activitiesForBreach(responseBreach));
+      const breachEvents = activitiesForBreach(responseBreach);
+      breachEvents[0].notificationIntent = notificationService.createSlaNotificationIntent(
+        ticket,
+        responseBreach
+      );
+      events.push(...breachEvents);
     }
   }
 
@@ -331,7 +352,12 @@ async function updateTicketStatus(ticketId, nextStatus, user, expectedVersion, n
           detectedAt: resolutionBreach.detectedAt
         };
         escalations.push(escalationRecord(resolutionBreach));
-        events.push(...activitiesForBreach(resolutionBreach));
+        const breachEvents = activitiesForBreach(resolutionBreach);
+        breachEvents[0].notificationIntent = notificationService.createSlaNotificationIntent(
+          ticket,
+          resolutionBreach
+        );
+        events.push(...breachEvents);
       }
       arrayFilters.push(cycleFilter);
     }
@@ -357,6 +383,7 @@ async function updateTicketStatus(ticketId, nextStatus, user, expectedVersion, n
     append,
     arrayFilters
   });
+  await attemptTicketNotificationDispatch(ticket._id);
   return toPublicTicket(updated);
 }
 
@@ -392,12 +419,21 @@ async function assignTicket(ticketId, assigneeId, user, expectedVersion) {
   const previousAssignee = ticket.assignee ? assigneeSnapshot(ticket.assignee) : null;
   const nextAssignee = assigneeSnapshot(assignee);
   const occurredAt = new Date();
-  const events = [makeActivity(
+  const assignmentEvent = makeActivity(
     previousAssignee ? 'reassigned' : 'assigned',
     user,
     [{ field: 'assignee', previous: previousAssignee, next: nextAssignee }],
     occurredAt
-  )];
+  );
+  addNotificationIntent(assignmentEvent, ticket, {
+    type: previousAssignee ? 'ticket_reassigned' : 'ticket_assigned',
+    message: previousAssignee
+      ? `Ticket ${ticket.ticketId} was reassigned.`
+      : `Ticket ${ticket.ticketId} was assigned.`,
+    recipientIds: [assignee._id, ticket.createdBy],
+    actorId: user._id
+  });
+  const events = [assignmentEvent];
   const set = { assignee: assignee._id };
   if (ticket.status !== 'assigned') {
     set.status = 'assigned';
@@ -407,6 +443,7 @@ async function assignTicket(ticketId, assigneeId, user, expectedVersion) {
   }
 
   const updated = await commitTicketMutation(ticket, user, expectedVersion, { set, events });
+  await attemptTicketNotificationDispatch(ticket._id);
   return toPublicTicket(updated);
 }
 

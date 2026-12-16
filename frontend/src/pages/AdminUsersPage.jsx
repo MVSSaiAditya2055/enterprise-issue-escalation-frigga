@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import NotificationNavLink from '../components/NotificationNavLink';
 import AdminUserForm from '../components/AdminUserForm';
 
 const ROLE_LABELS = {
@@ -65,6 +66,7 @@ export default function AdminUsersPage() {
       <header className="topbar">
         <Link className="brand" to="/dashboard">ResolveNow</Link>
         <nav className="account-menu" aria-label="Administrator navigation">
+          <NotificationNavLink />
           <Link to="/dashboard">Workspace</Link>
           <Link to="/tickets">Tickets</Link>
           <Link to="/tickets/new">Create ticket</Link>

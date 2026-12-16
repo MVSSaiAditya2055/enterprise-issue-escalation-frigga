@@ -8,6 +8,8 @@ import { resolveStatusSelection } from '../utils/ticketStatus.js';
 import { availableStatusChanges } from '../utils/ticketTransitions.js';
 import TicketActivityTimeline from '../components/TicketActivityTimeline';
 import TicketSlaSummary from '../components/TicketSlaSummary';
+import TicketComments from '../components/TicketComments';
+import NotificationNavLink from '../components/NotificationNavLink';
 
 function formatLabel(value) {
   return value.replaceAll('_', ' ');
@@ -156,6 +158,7 @@ export default function TicketDetailPage() {
         <Link className="brand" to="/dashboard">ResolveNow</Link>
         <nav className="account-menu" aria-label="Ticket navigation">
           <Link to="/tickets">Tickets</Link>
+          <NotificationNavLink />
           {user.role === 'administrator' && <Link to="/admin/users">User management</Link>}
           {user.role === 'administrator' && <Link to="/admin/sla-policies">SLA policies</Link>}
           <span>{user.name}</span>
@@ -263,6 +266,7 @@ export default function TicketDetailPage() {
             )}
             <TicketSlaSummary sla={ticket.sla} status={ticket.status} />
             <TicketActivityTimeline activities={ticket.activities} />
+            <TicketComments ticket={ticket} />
           </>
         )}
       </main>

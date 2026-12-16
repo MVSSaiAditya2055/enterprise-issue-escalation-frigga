@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { formatSlaState, getSlaIndicators } from '../utils/sla.js';
+import NotificationNavLink from '../components/NotificationNavLink';
 
 const PAGE_SIZE = 25;
 
@@ -49,6 +50,7 @@ export default function TicketListPage() {
         <Link className="brand" to="/dashboard">ResolveNow</Link>
         <nav className="account-menu" aria-label="Ticket navigation">
           <Link to="/dashboard">Workspace</Link>
+          <NotificationNavLink />
           {user.role === 'administrator' && <Link to="/admin/users">User management</Link>}
           {user.role === 'administrator' && <Link to="/admin/sla-policies">SLA policies</Link>}
           <span>{user.name}</span>

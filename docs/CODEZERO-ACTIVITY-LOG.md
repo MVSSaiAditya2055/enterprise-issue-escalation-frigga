@@ -262,3 +262,60 @@
   `assigned → in_progress` status transition. The frontend test setup has no
   mounted React component integration tests. The Mongoose deprecation warning
   remains non-blocking.
+
+## Phase 6 — comments and in-app notifications
+
+- **Objective:** Add separately stored public/internal ticket comments,
+  persistent user notifications, current-authorization enforcement, retryable
+  delivery, and React integration without changing standalone MongoDB or
+  introducing external services.
+- **CodeZero assistance:** Implemented the approved Phase 6 backend models,
+  validators, APIs, source-event intents, duplicate-safe dispatcher,
+  notification recipient rules, frontend comment/notification screens,
+  focused tests, and cumulative documentation.
+- **Security and consistency:** Employee comment responses are public-only;
+  internal notes are restricted on the backend and do not enter notification
+  messages or activity. Notification reads revalidate ticket access under the
+  current user role. Ticket intents share the atomic ticket/activity write;
+  comment intents share the comment insert. Separate notification upserts are
+  idempotent and retryable; they are not described as cross-document atomic.
+- **CodeZero-run verification:** `npm test` passed 59 tests with 0 failures
+  and 0 skips in 11,280.6187 ms; `npm test -w frontend` passed 23 tests with
+  0 failures and 0 skips in 370.9538 ms; `npm run build -w frontend`
+  succeeded with 62 modules transformed in 4.89 seconds. `git diff --check`
+  passed.
+- **Independent verification:** At the end of CodeZero implementation, no Phase 6 manual browser testing or
+  independent developer verification is claimed.
+- **Limitations:** The process-local dispatcher has no distributed lock or
+  dead-letter queue. Notification records have no automatic retention policy.
+  Separate MongoDB documents cannot be committed together; pending intents
+  provide retry after partial failures. A concurrent ticket close can race
+  between a comment's open-status check and comment insert. The frontend
+  setup has no mounted React component integration tests.
+- No commit, merge, push, deployment, or Phase 7 work was performed.
+
+### Phase 6 - Independent developer verification
+
+- Backend: 59/59 tests passed in 6052.09 ms.
+- Frontend: 23/23 tests passed in 289.4715 ms.
+- Total: 82 passed, 0 failed, 0 skipped.
+- Production build: 62 modules transformed in 1.41 seconds.
+- Git diff whitespace check passed.
+
+Manual browser verification completed successfully for:
+- Employee public comment creation and persistence.
+- Assignment notifications and actor exclusion.
+- Support agent public comments and internal notes.
+- Employee internal-note privacy.
+- Individual and bulk notification read operations.
+- Reassignment notifications and former assignee access revocation.
+- SLA escalation notifications without reported duplicates.
+- Closed-ticket comment restrictions and closure notifications.
+
+The Urgent SLA policy was restored to 30 response
+and 240 resolution minutes after testing.
+
+Manual results are based on developer-reported browser checks.
+Existing Mongoose deprecation warnings remain non-blocking.
+Previously documented architectural and testing limitations remain.
+No additional CodeZero session was used for independent verification.

@@ -1,6 +1,6 @@
 # ResolveNow Service Desk
 
-ResolveNow is an incrementally developed MERN service desk application. It includes employee registration/login, JWT-protected profile access, backend role-based access control, administrator user management, support account provisioning, ticket creation, assignment, editing, lifecycle management, activity history, configurable SLA policies, and automated breach escalation.
+ResolveNow is an incrementally developed MERN service desk application. It includes employee registration/login, JWT-protected profile access, backend role-based access control, administrator user management, support account provisioning, ticket creation, assignment, editing, lifecycle management, activity history, configurable SLA policies, automated breach escalation, persistent ticket comments, and user-specific in-app notifications.
 
 The API returns a consistent JSON error response for unknown `/api` endpoints. The frontend displays safe, actionable messages when a request cannot reach the server or receives an invalid response. Profile restoration preserves the saved token on network/server failures and clears it only when the API confirms the session is unauthorized.
 
@@ -8,7 +8,11 @@ Administrators can list and search users, provision support agent/manager accoun
 
 The lifecycle is Open, Assigned, In Progress, Pending, Resolved, and Closed; Closed is terminal. Legacy tickets without recorded activity or SLA snapshots remain readable and display no fabricated history. SLA policy deadlines are captured when a ticket is created, use elapsed UTC calendar time, and remain based on that original priority snapshot even if the displayed priority changes later. Pending and reassignment do not pause or reset deadlines. Reopening starts a new resolution cycle while preserving first-response data and prior cycles.
 
-Administrators can configure response and resolution targets for the existing low, medium, high, and urgent priorities. A backend monitor runs every 60 seconds by default (`SLA_MONITOR_INTERVAL_MS` can configure 1,000–3,600,000 ms); it records response/resolution breaches and escalations without changing ticket priority, assignee, or lifecycle. Late first responses and resolutions are recorded atomically with the status change, even if they occur between monitor runs. Comments, notifications, advanced search, analytics, full system audit logging, and ticket deletion are not implemented.
+Administrators can configure response and resolution targets for the existing low, medium, high, and urgent priorities. A backend monitor runs every 60 seconds by default (`SLA_MONITOR_INTERVAL_MS` can configure 1,000–3,600,000 ms); it records response/resolution breaches and escalations without changing ticket priority, assignee, or lifecycle. Late first responses and resolutions are recorded atomically with the status change, even if they occur between monitor runs.
+
+Ticket comments are stored separately from ticket activity history. Employees can add and view public comments on their own tickets; authorized support staff can also create and view internal notes. Closed tickets remain readable but do not accept new comments. Persistent notifications cover assignment/reassignment, status changes, public comments, internal notes, and SLA escalations. The API rechecks current ticket access and account role when listing/counting/reading notifications, so reassigned or role-changed users no longer see stale restricted notices. Internal note text is never included in notifications.
+
+The notification dispatcher starts after database indexes and SLA policy initialization, runs every 30 seconds by default (`NOTIFICATION_DISPATCH_INTERVAL_MS` accepts 1,000–3,600,000 ms), avoids overlapping work in one process, and waits for active work at shutdown. Notification intents are written with their source ticket mutation or comment, uniquely upserted per recipient/event, and removed after successful delivery; failed intents remain retryable. Standalone MongoDB does not provide cross-document transactions, so a comment or ticket mutation can succeed while its notification is delayed until a later retry. The dispatcher is process-local. Advanced search, analytics, full system audit logging, external notification delivery, and ticket deletion are not implemented.
 
 ## Requirements
 
@@ -32,13 +36,15 @@ Administrator role/status immutability is intentional: an existing administrator
 ## Verify
 
 - Run backend tests with `npm test`.
-- Run frontend API client tests with `npm test -w frontend`.
+- Run frontend tests with `npm test -w frontend`.
 - Build the frontend with `npm run build -w frontend`.
 - Check API availability at `GET http://localhost:4000/api/health`.
 
 The API endpoints, response shapes, and role permissions are documented in [docs/API-REFERENCE.md](./docs/API-REFERENCE.md). See the [feature map](./docs/FEATURE-MAP.md), [architecture decisions](./docs/DECISIONS.md), [development log](./docs/DEVELOPMENT-LOG.md), and [testing notes](./docs/TESTING.md) for implementation status and verification. Actual CodeZero-assisted activities are recorded in [docs/CODEZERO-ACTIVITY-LOG.md](./docs/CODEZERO-ACTIVITY-LOG.md).
 
-The initial SLA defaults (durations are minutes) are: low 1,440 response / 4,320 resolution; medium 480 / 2,880; high 120 / 1,440; urgent 30 / 240. Startup inserts only missing policies and never overwrites administrator edits.
+The initial SLA defaults (durations are minutes) are: low 1,440 response / 4,320 resolution; medium 480 / 2,880; high 120 / 1,440; urgent 30 / 240. Startup inserts only missing policies and never overwrites administrator edits. SLA deadlines continue to use each ticket's original priority-policy snapshot even when its displayed priority is later changed.
+
+Phase 6 CodeZero-run verification: backend 59/59 tests, frontend 23/23 tests, and a successful production build (62 modules). Independent verification subsequently passed all 82 automated tests and seven manual browser scenarios, with a successful 62-module production build in 1.41 seconds. Documented operational and test limitations are in [docs/TESTING.md](./docs/TESTING.md).
 
 CodeZero-run Phase 5 verification passed: backend 49/49, frontend 20/20, and a successful production build (58 modules, 1.79 seconds). The developer later independently verified backend 49/49 and frontend 20/20, with a successful 58-module production build in 2.77 seconds, and completed the manual browser checks recorded in [docs/TESTING.md](./docs/TESTING.md). The existing Mongoose deprecation warning remains non-blocking. SLA monitoring is process-local, uses elapsed calendar time, and defines first response as the first `assigned → in_progress` transition. The existing frontend test setup has no mounted React component integration tests.
 

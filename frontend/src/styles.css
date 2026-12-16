@@ -198,6 +198,50 @@ h2 { margin: 0 0 8px; font-size: 1.15rem; }
 .ticket-activity-list p { margin: 4px 0; }
 .ticket-activity-list ul { margin: 8px 0 0; padding-left: 20px; color: #526179; }
 .ticket-sla-panel { margin-top: 24px; }
+.ticket-comments-panel, .notification-list-panel {
+  margin-top: 24px;
+  padding: 24px;
+  border: 1px solid #e3eaf3;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(20, 42, 75, .04);
+}
+.ticket-comments-heading, .ticket-comment-meta, .notification-item, .notification-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.ticket-comments-heading .muted { margin: 6px 0 0; font-size: .88rem; }
+.ticket-comment-list, .notification-list { display: grid; gap: 14px; margin: 18px 0; padding: 0; list-style: none; }
+.ticket-comment { padding: 16px; border-radius: 9px; background: #f5f8fc; }
+.ticket-comment-internal { border-left: 4px solid #b54708; background: #fffaeb; }
+.ticket-comment-meta { justify-content: flex-start; flex-wrap: wrap; color: #526179; font-size: .83rem; }
+.ticket-comment-meta span { padding: 3px 8px; border-radius: 999px; background: #eaf2fd; color: #245eae; font-weight: 700; }
+.ticket-comment-internal .ticket-comment-meta span { background: #fef0c7; color: #93370d; }
+.ticket-comment-meta time, .notification-item time { margin-left: auto; color: #66748a; font-size: .8rem; }
+.ticket-comment p { margin: 12px 0 0; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ticket-comment-form { display: grid; gap: 14px; }
+.ticket-comment-form label { display: grid; gap: 7px; color: #34445c; font-size: .88rem; font-weight: 600; }
+.ticket-comment-form textarea, .ticket-comment-form select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid #d5deea;
+  border-radius: 7px;
+  background: #fff;
+  font: inherit;
+}
+.ticket-comment-form textarea { resize: vertical; }
+.notification-nav-link { display: inline-flex; align-items: center; gap: 6px; }
+.notification-count { min-width: 20px; padding: 2px 6px; border-radius: 999px; background: #b42318; color: #fff; font-size: .72rem; font-weight: 700; text-align: center; }
+.notification-count-error { background: #66748a; }
+.notification-list { margin: 0; }
+.notification-item { align-items: flex-start; padding: 16px; border-bottom: 1px solid #e8edf4; }
+.notification-item.is-read { color: #66748a; }
+.notification-item p { margin: 0; line-height: 1.5; }
+.notification-item time { display: block; margin-top: 5px; }
+.notification-actions { flex: 0 0 auto; }
 .sla-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .sla-panel-heading h2 { margin: 0; }
 .sla-escalation-badge { padding: 5px 9px; border-radius: 999px; color: #9f1d20; background: #fee4e2; font-size: .8rem; font-weight: 700; }
@@ -224,6 +268,10 @@ h2 { margin: 0 0 8px; font-size: 1.15rem; }
   .user-list-heading { display: grid; }
   .user-filters { flex-wrap: wrap; }
   .ticket-page-heading { align-items: flex-start; flex-direction: column; }
+  .ticket-comments-heading, .notification-item { align-items: flex-start; flex-direction: column; }
+  .ticket-comment-meta { align-items: flex-start; }
+  .ticket-comment-meta time { margin-left: 0; }
+  .notification-actions { flex-wrap: wrap; }
   .ticket-form, .ticket-properties { grid-template-columns: 1fr; }
   .ticket-assignment-form { grid-template-columns: 1fr; }
   .sla-policy-form { grid-template-columns: 1fr; }

@@ -113,6 +113,31 @@ function validateTicketId(ticketId) {
     : 'A valid ticket ID is required.';
 }
 
+function validateCommentCreation(body) {
+  if (!isRequestObject(body)) return 'A comment object is required.';
+  if (Object.keys(body).length !== 2
+    || !Object.hasOwn(body, 'content')
+    || !Object.hasOwn(body, 'visibility')
+    || Object.keys(body).some((key) => !['content', 'visibility'].includes(key))) {
+    return 'Provide content and visibility only.';
+  }
+  if (typeof body.content !== 'string'
+    || body.content.trim().length < 1
+    || body.content.trim().length > 5000) {
+    return 'Comment content must be between 1 and 5000 characters.';
+  }
+  if (!['public', 'internal'].includes(body.visibility)) {
+    return 'Visibility must be public or internal.';
+  }
+  return null;
+}
+
+function validateNotificationId(notificationId) {
+  return typeof notificationId === 'string' && USER_ID_PATTERN.test(notificationId)
+    ? null
+    : 'A valid notification ID is required.';
+}
+
 function validateExpectedVersion(value) {
   return Number.isSafeInteger(value) && value >= 0
     ? null
@@ -218,6 +243,14 @@ function validateEligibleAssigneeListQuery(query = {}) {
   return validatePaginationQuery(query, 'Eligible-agent');
 }
 
+function validateCommentListQuery(query = {}) {
+  return validatePaginationQuery(query, 'Comment-list');
+}
+
+function validateNotificationListQuery(query = {}) {
+  return validatePaginationQuery(query, 'Notification-list');
+}
+
 function validatePaginationQuery(query, label) {
   if (!isRequestObject(query)) return `${label} query parameters must be strings.`;
   if (Object.keys(query).some((key) => !['page', 'limit'].includes(key))) {
@@ -251,8 +284,12 @@ module.exports = {
   USER_ROLES,
   validateAdminUserCreation,
   validateAdminUserUpdate,
+  validateCommentCreation,
+  validateCommentListQuery,
   validateEligibleAssigneeListQuery,
   validateLogin,
+  validateNotificationId,
+  validateNotificationListQuery,
   validateRegistration,
   validateTicketAssignment,
   validateTicketCreation,

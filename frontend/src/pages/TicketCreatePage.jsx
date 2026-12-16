@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import TicketForm from '../components/TicketForm';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import NotificationNavLink from '../components/NotificationNavLink';
 
 // Send only editable content; the API derives ownership, initial status, assignment, and public ID.
 export default function TicketCreatePage() {
@@ -23,6 +24,7 @@ export default function TicketCreatePage() {
         <Link className="brand" to="/dashboard">ResolveNow</Link>
         <nav className="account-menu" aria-label="Ticket navigation">
           <Link to="/tickets">Tickets</Link>
+          <NotificationNavLink />
           <span>{user.name}</span>
           <button className="button button-secondary" onClick={logout}>Sign out</button>
         </nav>

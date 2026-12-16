@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const notificationIntentSchema = require('./notificationIntentSchema');
 
 const activityChangeSchema = new mongoose.Schema({
   field: { type: String, required: true },
@@ -45,6 +46,10 @@ const ticketActivitySchema = new mongoose.Schema({
   changes: {
     type: [activityChangeSchema],
     default: []
+  },
+  notificationIntent: {
+    type: notificationIntentSchema,
+    default: undefined
   }
 }, { _id: true });
 
@@ -162,6 +167,13 @@ ticketSchema.index(
     partialFilterExpression: { 'sla.resolutionCycles.deadlineAt': { $type: 'date' } }
   }
 );
+ticketSchema.index(
+  { 'activities.notificationIntent.eventKey': 1 },
+  {
+    name: 'ticket_pending_notifications',
+    partialFilterExpression: { 'activities.notificationIntent.eventKey': { $type: 'string' } }
+  }
+);
 
 // Explicitly create only this feature's indexes before serving requests, even when autoIndex is disabled.
 ticketSchema.statics.ensureTicketIndexes = async function ensureTicketIndexes() {
@@ -193,6 +205,13 @@ ticketSchema.statics.ensureTicketIndexes = async function ensureTicketIndexes() 
     {
       name: 'ticket_sla_resolution_due',
       partialFilterExpression: { 'sla.resolutionCycles.deadlineAt': { $type: 'date' } }
+    }
+  );
+  await this.collection.createIndex(
+    { 'activities.notificationIntent.eventKey': 1 },
+    {
+      name: 'ticket_pending_notifications',
+      partialFilterExpression: { 'activities.notificationIntent.eventKey': { $type: 'string' } }
     }
   );
 };

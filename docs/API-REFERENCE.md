@@ -332,6 +332,113 @@ Ticket IDs use a random human-readable identifier backed by a unique MongoDB
 index; collisions are retried a bounded number of times. No counter, replica
 set, or transaction is required. There is no ticket deletion endpoint.
 
+## Ticket comments
+
+Comments are stored in a separate collection. Every response includes only
+the public comment fields (`id`, `ticketId`, safe `author` reference, `content`,
+`visibility`, and server-generated `createdAt`); author, timestamp, and
+notification intents cannot be supplied by the caller. Content is trimmed and
+must contain 1–5,000 characters. Editing and deletion are not supported.
+
+Employees can list and create only public comments on tickets they own.
+Support agents can list and comment on tickets assigned to them or created by
+them; support managers and administrators can access the full ticket queue.
+Internal notes can be listed or created only by authorized support staff.
+Employee comment-list responses contain public comments only, and internal
+note content is never copied into ticket activities or notification messages.
+Closed tickets remain readable but reject new comments with **409**.
+
+### `GET /tickets/:ticketId/comments?page=1&limit=25`
+
+Requires authentication and current access to the related ticket. `page` must
+be a positive safe integer and `limit` must be 1–100. Results are ordered
+oldest-first by `(createdAt, _id)` and include pagination metadata.
+
+### `POST /tickets/:ticketId/comments`
+
+Requires authentication and current access to a non-closed ticket. Only
+`content` and `visibility` are accepted; visibility is `public` or `internal`.
+Employees attempting an internal note receive **403**. Malformed, empty,
+overlong, or protected-field requests receive **400**; inaccessible tickets
+return **404**.
+
+```json
+{ "content": "The service is available again.", "visibility": "public" }
+```
+
+Returns **201** with `{ "comment": { ... } }`. The author and timestamp are
+derived from the authenticated request and server clock.
+
+## In-app notifications
+
+All notification endpoints require an active authenticated user. Returned
+notifications contain only `id`, `type`, a safe human-readable `message`,
+`ticketId`, `createdAt`, nullable `readAt`, and `isRead`. Internal-note text,
+ticket description, credentials, source intent data, and other users'
+notifications are never returned.
+
+### Notification recipient matrix
+
+Recipients are deduplicated and the actor is excluded from their own
+assignment, status, and comment notifications. Recipient eligibility and
+ticket visibility are checked again at dispatch and when notifications are
+read:
+
+| Event | Eligible recipients |
+| --- | --- |
+| Assignment / reassignment | Ticket creator and new assignee; the assigning actor is excluded. Former assignees are not notified. |
+| Status change / reopen / close | Ticket creator and current assignee; the acting user is excluded. |
+| Public comment | Ticket creator and current assignee; comment author is excluded. |
+| Internal note | Active support agents, managers, and administrators who currently have ticket access; note author is excluded. Employee recipients are always excluded. |
+| SLA breach and escalation | Ticket creator, current assignee, and active support managers/administrators with current ticket access. A single `sla_escalated` event represents the breach and escalation together. |
+
+### `GET /notifications?page=1&limit=25`
+
+Lists only the caller's notifications that remain visible under their current
+role and ticket access, newest-first by `(createdAt, _id)`. Pagination bounds
+match the comment endpoint. If reassignment or a role change removes ticket
+access, prior notifications for that ticket no longer appear.
+
+### `GET /notifications/unread-count`
+
+Returns `{ "unreadCount": 0 }` for the caller's currently visible unread
+notifications. It applies the same current-access and internal-note filtering
+as the list endpoint.
+
+### `PATCH /notifications/:notificationId/read`
+
+Marks one currently visible notification as read. The operation is idempotent
+and returns `{ "notification": { ... } }`. Invalid IDs return **400**;
+another user's, missing, or no-longer-visible notifications return **404**.
+
+### `PATCH /notifications/read-all`
+
+Marks all currently visible unread notifications for the caller as read and
+returns `{ "modifiedCount": 0 }` (or the number changed). Repeating the request
+is safe and returns zero when nothing changes.
+
+## Notification persistence and retry behavior
+
+Ticket event notification intents are appended to their ticket activity in
+the same version-checked single-document mutation. A comment and its intent
+are inserted together in the comments collection. The dispatcher re-reads
+the source ticket/comment and active recipient users, then revalidates current
+ticket access before delivery. A unique `(recipient, eventKey)` index and
+upsert make retries idempotent; SLA event keys distinguish response breaches
+from each individual resolution cycle. Successfully handled intents are
+removed from their source document, while a failed delivery leaves the intent
+available for a later scan. Partial delivery is safe because existing
+recipient/event rows are reused on retry.
+
+Ticket/comment persistence and notification persistence span separate MongoDB
+documents, so standalone MongoDB cannot provide a cross-document transaction.
+The primary ticket or comment operation remains successful if notification
+delivery fails; the pending intent is retried by the process-local dispatcher.
+This intentionally avoids a misleading API error after the primary write has
+committed. There is no external delivery provider, distributed lease, or
+dead-letter queue. Permanent storage failures remain pending and are logged
+for retry; notification records have no automatic expiry policy.
+
 ## Unknown API endpoints
 
 Unknown routes under `/api` return **404** in the standard JSON error shape:

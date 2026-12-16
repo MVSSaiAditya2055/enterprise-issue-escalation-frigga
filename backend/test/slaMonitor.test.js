@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const test = require('node:test');
+const Notification = require('../src/models/Notification');
 const Ticket = require('../src/models/Ticket');
 const User = require('../src/models/User');
 const { createSlaMonitor, scanDueTickets } = require('../src/services/slaMonitorService');
@@ -96,8 +97,9 @@ test('SLA recording handles late responses and resolutions before the monitor ru
 
   try {
     validateDatabaseIsolation(testUri, process.env.MONGODB_URI);
-    await mongoose.connect(testUri);
-    assert.equal(mongoose.connection.name.toLowerCase(), testDatabaseName.toLowerCase());
+    const isolatedSlaDatabase = `${testDatabaseName}_sla_monitor`;
+    await mongoose.connect(testUri, { dbName: isolatedSlaDatabase });
+    assert.equal(mongoose.connection.name.toLowerCase(), isolatedSlaDatabase.toLowerCase());
     assert.notEqual(mongoose.connection.name.toLowerCase(), developmentDatabaseName.toLowerCase());
     await Ticket.ensureTicketIndexes();
     await User.init();
@@ -141,6 +143,11 @@ test('SLA recording handles late responses and resolutions before the monitor ru
     assert.ok(responded.activities.slice(-2).every(
       (activity) => activity.actorType === 'system' && activity.actor === null
     ));
+    assert.equal(
+      await Notification.countDocuments({ ticket: lateResponse.id, type: 'sla_escalated' }),
+      3,
+      'one logical response breach event is delivered once to each currently eligible recipient'
+    );
 
     const lateResolution = await createTicket(employee, 'Late resolution');
     const resolutionAssigned = await ticketService.assignTicket(
@@ -170,6 +177,11 @@ test('SLA recording handles late responses and resolutions before the monitor ru
     assert.equal(resolved.sla.resolutionCycles[0].breach.detectedAt.toISOString(), resolutionTime.toISOString());
     assert.deepEqual(resolved.sla.escalations.map((entry) => entry.reason), ['resolution']);
     assert.equal(resolved.activities.filter((activity) => activity.eventType === 'resolution_sla_breached').length, 1);
+    assert.equal(
+      await Notification.countDocuments({ ticket: lateResolution.id, type: 'sla_escalated' }),
+      3,
+      'the first resolution cycle produces one escalation notification per eligible recipient'
+    );
 
     const monitored = await createTicket(employee, 'Monitor-detected breach');
     const monitorResult = await scanDueTickets(new Date(start.getTime() + 5 * 60 * 60_000));
@@ -188,6 +200,11 @@ test('SLA recording handles late responses and resolutions before the monitor ru
     assert.equal(
       monitoredAfterRepeat.activities.filter((activity) => activity.eventType === 'ticket_escalated').length,
       firstBreachCount
+    );
+    assert.equal(
+      await Notification.countDocuments({ ticket: monitored.id, type: 'sla_escalated' }),
+      4,
+      'repeated SLA scans do not duplicate response or resolution breach notifications'
     );
 
     const raceTicket = await createTicket(employee, 'Monitor and response race');
@@ -236,9 +253,25 @@ test('SLA recording handles late responses and resolutions before the monitor ru
     assert.equal(reopened.sla.resolutionCycles[0].breach.detectedAt.toISOString(), resolutionTime.toISOString());
     assert.equal(reopened.sla.resolutionCycles[1].deadlineAt.toISOString(), '2026-01-01T09:00:00.000Z');
     assert.equal(reopened.sla.escalations.length, 1);
+    const reopenedLateResolution = await ticketService.updateTicketStatus(
+      resolved.ticketId,
+      'resolved',
+      manager,
+      reopened.version,
+      new Date(start.getTime() + 9 * 60 * 60_000 + 60_000)
+    );
+    assert.equal(reopenedLateResolution.sla.resolutionCycles[1].breach.deadlineAt.toISOString(), '2026-01-01T09:00:00.000Z');
+    assert.equal(reopenedLateResolution.sla.escalations.length, 2);
+    const resolutionNotifications = await Notification.find({
+      ticket: lateResolution.id,
+      type: 'sla_escalated'
+    }).select('recipient eventKey');
+    assert.equal(resolutionNotifications.length, 6);
+    assert.equal(new Set(resolutionNotifications.map((item) => item.eventKey)).size, 2);
   } finally {
     try {
       if (createdTicketIds.length && mongoose.connection.readyState === 1) {
+        await Notification.deleteMany({ ticket: { $in: createdTicketIds } });
         await Ticket.deleteMany({ _id: { $in: createdTicketIds } });
       }
       if (createdUserIds.length && mongoose.connection.readyState === 1) {

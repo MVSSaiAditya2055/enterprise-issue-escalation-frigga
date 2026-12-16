@@ -5,6 +5,7 @@ import AdminSlaPoliciesPage from './pages/AdminSlaPoliciesPage';
 import AdminUsersPage from './pages/AdminUsersPage';
 import DashboardPage from './pages/DashboardPage';
 import LoginPage from './pages/LoginPage';
+import NotificationsPage from './pages/NotificationsPage';
 import RegisterPage from './pages/RegisterPage';
 import TicketCreatePage from './pages/TicketCreatePage';
 import TicketDetailPage from './pages/TicketDetailPage';
@@ -53,6 +54,10 @@ export default function App() {
       <Route
         path="/tickets/:ticketId"
         element={<ProtectedRoute><TicketDetailPage /></ProtectedRoute>}
+      />
+      <Route
+        path="/notifications"
+        element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>}
       />
       <Route path="/access-denied" element={<AccessDeniedPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />

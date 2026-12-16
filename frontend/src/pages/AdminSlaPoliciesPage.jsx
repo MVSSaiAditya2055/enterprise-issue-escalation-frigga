@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import NotificationNavLink from '../components/NotificationNavLink';
 
 const PRIORITY_LABELS = {
   low: 'Low',
@@ -89,6 +90,7 @@ export default function AdminSlaPoliciesPage() {
       <header className="topbar">
         <Link className="brand" to="/dashboard">ResolveNow</Link>
         <nav className="account-menu" aria-label="Administrator navigation">
+          <NotificationNavLink />
           <Link to="/dashboard">Workspace</Link>
           <Link to="/tickets">Tickets</Link>
           <Link to="/admin/users">User management</Link>

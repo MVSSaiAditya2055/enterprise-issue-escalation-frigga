@@ -126,3 +126,67 @@
   so separate application processes each monitor their own work; no
   distributed scheduler/lease is introduced. Very long embedded histories
   remain subject to MongoDB document-size limits.
+
+## Phase 6 — comments and in-app notifications
+
+- **Separate comment storage:** Store comments in their own collection rather
+  than extending the embedded activity array. This keeps frequently growing
+  authored content out of ticket documents and supports bounded chronological
+  reads. Comments are immutable in this phase, capped at 5,000 characters,
+  timestamped and attributed by the server, and unavailable for creation
+  after ticket closure. Closed tickets remain readable.
+- **Comment authorization and privacy:** Reuse the current ticket ACL:
+  employees may see/create public comments only on their own tickets; agents
+  may access their assigned or created tickets; managers and administrators
+  may access the queue. Only support roles may create or receive internal
+  notes. Employee queries explicitly filter to public comments, and internal
+  note content is not placed in activity or notification payloads. The backend
+  remains authoritative even when the UI hides the internal-note control.
+- **Closed-ticket race:** Comment creation checks ticket visibility and status,
+  then inserts a separate comment document. Without a standalone-MongoDB
+  cross-document transaction, a close operation can race between that check
+  and insertion. A comment request that passed the open-ticket check may
+  therefore complete as the ticket closes; this limitation is documented
+  rather than adding replica-set or distributed transaction requirements.
+- **Notification recipient policy:** Assignment/reassignment goes to the
+  ticket creator and new assignee; status changes and public comments go to
+  the creator and current assignee; internal notes go to active support users
+  currently authorized for the ticket; SLA breach/escalation goes to the
+  creator, current assignee, and active managers/administrators with access.
+  Actors are excluded from their own assignment, status, and comment events.
+  Recipients are deduplicated. Former assignees are not sent reassignment
+  notices. The complete event matrix and message contract are in
+  `docs/API-REFERENCE.md`.
+- **Current authorization:** Notification list, unread-count, and read
+  operations join each recipient's records to current ticket state. Internal
+  notes are always hidden from employee-role accounts. Delayed dispatch
+  reloads source ticket/comment and active user records before delivery;
+  role changes, reassignment, and account deactivation are therefore reflected
+  instead of trusting eligibility captured when the event was created.
+- **Standalone-MongoDB consistency:** Ticket intents are embedded in the
+  same atomic ticket activity/version mutation; comment intents are inserted
+  with their comment. Notifications are separate records and use a unique
+  `(recipient, eventKey)` index plus upsert. If a primary ticket/comment write
+  succeeds but notification persistence fails, its intent remains pending
+  and the API still reports the committed primary operation as successful.
+  A periodic scan retries partial failures; retries reuse existing rows, and
+  successful intents are removed from ticket/comment documents to bound
+  accumulated delivery metadata. No cross-document atomicity is claimed.
+- **SLA event identity:** A response breach and its escalation are one
+  `sla_escalated` logical event per recipient. Resolution event keys include
+  their resolution cycle number, allowing a reopened cycle to generate a
+  distinct event without duplicating previous cycles. Unique recipient/event
+  records make dispatcher retries idempotent.
+- **Dispatcher lifecycle:** The process-local dispatcher defaults to 30
+  seconds and accepts `NOTIFICATION_DISPATCH_INTERVAL_MS` values from 1,000
+  through 3,600,000 ms. It starts after connection, indexes, and default SLA
+  policy initialization, triggers an initial scan, coalesces overlapping
+  process-local runs, logs errors for retry, and drains active work at
+  shutdown. It has no distributed lock, external delivery provider, or
+  dead-letter queue.
+- **Retention and limitations:** Successfully dispatched intents are removed,
+  but notification records have no automatic expiry/cleanup policy and can
+  grow over time. Permanently failing intents remain pending and are retried
+  and logged; operational dead-letter/reconciliation tooling is not included.
+  API reads revalidate access, so old notification rows do not become visible
+  merely because they were created before a role change or reassignment.

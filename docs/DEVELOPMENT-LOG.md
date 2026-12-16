@@ -252,3 +252,76 @@ configuration changed during this correction.
   component integration tests are absent. The process-local scheduler,
   elapsed-calendar-time clocks, and status-transition first-response proxy
   remain limitations.
+
+## Phase 6 — comments and in-app notifications
+
+- Added a separate, indexed `TicketComment` collection with server-derived
+  authorship/time, strict 5,000-character input validation, stable
+  chronological pagination, public/internal visibility, and closed-ticket
+  read-only behavior.
+- Enforced employee ownership and public-only responses, current support-agent
+  assignment/creator access, and manager/administrator access on the backend.
+  Internal note content is excluded from employee APIs, notification messages,
+  ticket activities, and unread counts.
+- Added persistent per-user notifications for assignment/reassignment, status
+  changes, public comments, internal notes, and SLA escalations, including
+  documented recipient rules, current-access checks, actor suppression, and
+  stable recipient/event deduplication.
+- Added durable notification intents beside their source ticket activity or
+  comment. Delivery rechecks the current ticket and active user records,
+  idempotently upserts notifications, clears successful intents, and retries
+  pending intents after partial storage failures without misreporting a
+  successful primary ticket/comment write.
+- Added authenticated paginated notification listing, unread counts,
+  individual idempotent read, and bulk read endpoints. Added a 30-second
+  configurable, non-overlapping process-local dispatcher that starts after
+  database/index/policy initialization and drains active work on shutdown.
+- Added React comment display/submission with staff-only internal-note
+  controls, notification navigation and unread badge, a paginated
+  notification page, read controls, protected ticket navigation, and
+  non-overlapping periodic refresh. All new protected API calls pass the
+  existing bearer token.
+- **CodeZero-run verification:** `npm test` passed 59 tests with 0 failures
+  and 0 skips in 11,280.6187 ms; `npm test -w frontend` passed 23 tests with
+  0 failures and 0 skips in 370.9538 ms; `npm run build -w frontend`
+  succeeded with 62 modules transformed in 4.89 seconds.
+  Mongo-backed Phase 6 and SLA tests used database names derived from the
+  configured isolated test URI. `git diff --check` passed.
+- **Verification boundary:** At the end of CodeZero implementation, no independent developer verification or manual
+  browser testing has been reported for Phase 6. The existing frontend setup
+  has no mounted React component integration tests.
+- **Known limitations:** Standalone MongoDB cannot atomically commit the
+  ticket/comment and a separate notification document. Source intents allow
+  retry and avoid API failures after a committed primary operation, but
+  notifications can be delayed. A close/comment race can admit a comment
+  after its open-ticket check. The dispatcher is process-local; permanent
+  failures remain pending without a dead-letter workflow; notification
+  records have no automatic retention policy. No external delivery,
+  distributed coordination, or cross-document transaction was added.
+- No commit, merge, push, deployment, or Phase 7 work was performed.
+
+### Phase 6 - Independent developer verification
+
+- Backend: 59/59 tests passed in 6052.09 ms.
+- Frontend: 23/23 tests passed in 289.4715 ms.
+- Total: 82 passed, 0 failed, 0 skipped.
+- Production build: 62 modules transformed in 1.41 seconds.
+- Git diff whitespace check passed.
+
+Manual browser verification completed successfully for:
+- Employee public comment creation and persistence.
+- Assignment notifications and actor exclusion.
+- Support agent public comments and internal notes.
+- Employee internal-note privacy.
+- Individual and bulk notification read operations.
+- Reassignment notifications and former assignee access revocation.
+- SLA escalation notifications without reported duplicates.
+- Closed-ticket comment restrictions and closure notifications.
+
+The Urgent SLA policy was restored to 30 response
+and 240 resolution minutes after testing.
+
+Manual results are based on developer-reported browser checks.
+Existing Mongoose deprecation warnings remain non-blocking.
+Previously documented architectural and testing limitations remain.
+No additional CodeZero session was used for independent verification.
