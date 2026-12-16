@@ -1,7 +1,18 @@
 const { randomBytes } = require('node:crypto');
 const Ticket = require('../models/Ticket');
 const User = require('../models/User');
+const SlaPolicy = require('../models/SlaPolicy');
 const AppError = require('../utils/AppError');
+const {
+  activeResolutionCycle,
+  activitiesForBreach,
+  createSlaTracking,
+  dueResolutionBreach,
+  dueResponseBreach,
+  escalationRecord,
+  publicSla
+} = require('./ticketSla');
+const { currentTicketVersion, ticketVersionFilter } = require('../utils/ticketVersion');
 
 const BASE32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const MAX_ID_ATTEMPTS = 5;
@@ -44,6 +55,7 @@ function publicActivity(activity) {
   return {
     id: activity.id || activity._id?.toString(),
     eventType: activity.eventType,
+    actorType: activity.actorType || (activity.actor ? 'user' : 'system'),
     actor: publicReference(activity.actor),
     occurredAt: activity.occurredAt,
     changes: (activity.changes || []).map((change) => ({
@@ -68,7 +80,8 @@ function toPublicTicket(ticket, { includeActivities = true } = {}) {
     assignee: publicReference(ticket.assignee, true),
     createdAt: ticket.createdAt,
     updatedAt: ticket.updatedAt,
-    version: Number.isSafeInteger(ticket.__v) ? ticket.__v : 0
+    version: currentTicketVersion(ticket),
+    sla: publicSla(ticket.sla)
   };
   if (includeActivities) result.activities = (ticket.activities || []).map(publicActivity);
   return result;
@@ -95,15 +108,7 @@ function ticketFilter(ticketId, user, access = 'view') {
 }
 
 function makeActivity(eventType, actor, changes = [], occurredAt = new Date()) {
-  return { eventType, actor: actor._id, occurredAt, changes };
-}
-
-function versionClause(expectedVersion) {
-  // Phase 3 documents normally have __v; match missing versions as zero for legacy documents.
-  if (expectedVersion === 0) {
-    return { $or: [{ __v: 0 }, { __v: { $exists: false } }] };
-  }
-  return { __v: expectedVersion };
+  return { eventType, actorType: 'user', actor: actor._id, occurredAt, changes };
 }
 
 function populatedTicketQuery(query) {
@@ -119,7 +124,9 @@ function isCurrentAssignee(ticket, user) {
 }
 
 // Retry only a ticketId unique-index collision; unrelated database errors remain visible.
-async function createTicket(content, user) {
+async function createTicket(content, user, now = new Date()) {
+  const policy = await SlaPolicy.findOne({ priority: content.priority });
+  if (!policy) throw new AppError(503, 'The SLA policy for this priority is unavailable.');
   for (let attempt = 0; attempt < MAX_ID_ATTEMPTS; attempt += 1) {
     try {
       const ticket = await Ticket.create({
@@ -128,13 +135,14 @@ async function createTicket(content, user) {
         status: 'open',
         createdBy: user._id,
         assignee: null,
+        sla: createSlaTracking(policy, now),
         activities: [makeActivity('ticket_created', user, [
           { field: 'title', previous: null, next: content.title },
           { field: 'description', previous: null, next: content.description },
           { field: 'category', previous: null, next: content.category },
           { field: 'priority', previous: null, next: content.priority },
           { field: 'status', previous: null, next: 'open' }
-        ])]
+        ], now)]
       });
       const populated = await populatedTicketQuery(Ticket.findById(ticket._id));
       return toPublicTicket(populated);
@@ -196,27 +204,39 @@ async function readTicketForMutation(ticketId, user) {
 }
 
 function checkExpectedVersion(ticket, expectedVersion) {
-  const currentVersion = Number.isSafeInteger(ticket.__v) ? ticket.__v : 0;
+  const currentVersion = currentTicketVersion(ticket);
   if (currentVersion !== expectedVersion) {
     throw new AppError(409, 'This ticket has changed. Reload it and retry your update.');
   }
 }
 
 // Commit business fields and their history entries together under an optimistic version check.
-async function commitTicketMutation(ticket, user, expectedVersion, { set = {}, events = [] }) {
+async function commitTicketMutation(
+  ticket,
+  user,
+  expectedVersion,
+  { set = {}, events = [], append = {}, arrayFilters = [] }
+) {
+  // The ticket version is the compare-and-swap boundary for both client mutations and monitor races.
   const clauses = [
     { _id: ticket._id },
     accessFilter(user),
-    versionClause(expectedVersion)
+    ticketVersionFilter(expectedVersion)
   ];
+  const push = { activities: { $each: events } };
+  for (const [field, values] of Object.entries(append)) {
+    push[field] = { $each: Array.isArray(values) ? values : [values] };
+  }
+  const updateOptions = { returnDocument: 'after', runValidators: true };
+  if (arrayFilters.length > 0) updateOptions.arrayFilters = arrayFilters;
   const updated = await populatedTicketQuery(Ticket.findOneAndUpdate(
     { $and: clauses },
     {
       $set: set,
-      $push: { activities: { $each: events } },
+      $push: push,
       $inc: { __v: 1 }
     },
-    { returnDocument: 'after', runValidators: true }
+    updateOptions
   ));
   if (!updated) {
     throw new AppError(409, 'This ticket has changed. Reload it and retry your update.');
@@ -235,6 +255,7 @@ async function updateTicket(ticketId, content, user, expectedVersion) {
     .map((field) => ({ field, previous: ticket[field], next: content[field] }));
   if (changes.length === 0) return toPublicTicket(ticket);
 
+  // SLA commitments stay bound to the creation-time snapshot even if displayed priority changes.
   const updated = await commitTicketMutation(ticket, user, expectedVersion, {
     set: Object.fromEntries(changes.map(({ field, next }) => [field, next])),
     events: [makeActivity('content_updated', user, changes)]
@@ -262,7 +283,7 @@ function statusEventType(previous, next) {
   return 'status_changed';
 }
 
-async function updateTicketStatus(ticketId, nextStatus, user, expectedVersion) {
+async function updateTicketStatus(ticketId, nextStatus, user, expectedVersion, now = new Date()) {
   const ticket = await readTicketForMutation(ticketId, user);
   if (user.role === 'support_agent' && !isCurrentAssignee(ticket, user)) {
     throw new AppError(403, 'Only the assigned support agent can change this ticket status.');
@@ -272,12 +293,69 @@ async function updateTicketStatus(ticketId, nextStatus, user, expectedVersion) {
     throw new AppError(409, 'The ticket status transition is not permitted.');
   }
 
-  const event = makeActivity(statusEventType(ticket.status, nextStatus), user, [
+  // Late first responses and resolutions record their SLA breach with the user transition,
+  // so a monitor tick cannot miss a breach that happens between scheduled scans.
+  const events = [makeActivity(statusEventType(ticket.status, nextStatus), user, [
     { field: 'status', previous: ticket.status, next: nextStatus }
-  ]);
+  ], now)];
+  const set = { status: nextStatus };
+  const append = {};
+  const arrayFilters = [];
+  const escalations = [];
+
+  if (ticket.sla && ticket.status === 'assigned' && nextStatus === 'in_progress') {
+    set['sla.firstResponseAt'] = ticket.sla.firstResponseAt || now;
+    const responseBreach = dueResponseBreach(ticket.sla, now);
+    if (responseBreach) {
+      set['sla.responseBreach'] = {
+        deadlineAt: responseBreach.deadlineAt,
+        detectedAt: responseBreach.detectedAt
+      };
+      escalations.push(escalationRecord(responseBreach));
+      events.push(...activitiesForBreach(responseBreach));
+    }
+  }
+
+  if (ticket.sla && nextStatus === 'resolved') {
+    const cycle = activeResolutionCycle(ticket.sla);
+    if (cycle) {
+      const cycleFilter = {
+        'slaCycle.cycleNumber': cycle.cycleNumber,
+        'slaCycle.resolvedAt': null
+      };
+      set['sla.resolutionCycles.$[slaCycle].resolvedAt'] = now;
+      const resolutionBreach = dueResolutionBreach(ticket.sla, now);
+      if (resolutionBreach) {
+        set['sla.resolutionCycles.$[slaCycle].breach'] = {
+          deadlineAt: resolutionBreach.deadlineAt,
+          detectedAt: resolutionBreach.detectedAt
+        };
+        escalations.push(escalationRecord(resolutionBreach));
+        events.push(...activitiesForBreach(resolutionBreach));
+      }
+      arrayFilters.push(cycleFilter);
+    }
+  }
+
+  if (ticket.sla && ticket.status === 'resolved' && nextStatus === 'in_progress') {
+    // Reopen only the resolution clock; never reset first-response data or previous cycle history.
+    const previousCycle = ticket.sla.resolutionCycles.at(-1);
+    const policy = ticket.sla.policySnapshot;
+    append['sla.resolutionCycles'] = {
+      cycleNumber: (previousCycle?.cycleNumber || 0) + 1,
+      startedAt: now,
+      deadlineAt: new Date(now.getTime() + policy.resolutionTimeMinutes * 60_000),
+      resolvedAt: null,
+      breach: null
+    };
+  }
+  if (escalations.length > 0) append['sla.escalations'] = escalations;
+
   const updated = await commitTicketMutation(ticket, user, expectedVersion, {
-    set: { status: nextStatus },
-    events: [event]
+    set,
+    events,
+    append,
+    arrayFilters
   });
   return toPublicTicket(updated);
 }

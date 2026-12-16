@@ -203,3 +203,62 @@
   reassignment, resolution and terminal closure, and compatibility with Phase
   3 tickets.
 - **Note:** The existing Mongoose deprecation warning remains non-blocking.
+
+## Phase 5 — SLA monitoring and escalation
+
+- **Objective:** Add configurable priority-based SLA policies, ticket deadline
+  snapshots, breach tracking/escalation, a lightweight backend monitor, and
+  responsive admin/ticket UI without changing the existing MERN or standalone
+  MongoDB architecture.
+- **CodeZero assistance:** Inspected the existing ticket lifecycle, activity
+  model, optimistic concurrency, startup flow, test isolation, and frontend
+  request conventions. Implemented the approved policy API/model, SLA
+  snapshots and per-reopen resolution cycles, conditional breach/escalation
+  writes, monitor lifecycle/configuration, UI, tests, and cumulative docs.
+- **Important business rules:** Deadlines use UTC elapsed calendar time from
+  creation and the original priority policy snapshot; later priority/policy
+  edits do not change existing deadlines. Pending and reassignment do not
+  pause timers. A late first response or resolution is detected atomically
+  during the status mutation. Reopening preserves response data and prior
+  resolution/escalation history and adds only a resolution cycle.
+- **Security and persistence:** SLA fields are server-managed. Administrator
+  policy edits use expected-version checks. Breach, escalation, system
+  activity, ticket state, and version updates use conditional single-document
+  MongoDB writes. Automated activity uses a system actor type and null actor,
+  not a fabricated user.
+- **CodeZero-run verification:** `npm test` — 49 passed, 0 failed, 0 skipped;
+  `npm test -w frontend` — 20 passed, 0 failed, 0 skipped;
+  `npm run build -w frontend` — successful, 58 modules transformed in
+  1.79 seconds; `git diff --check` — passed.
+- **Verification boundary:** The results above are CodeZero-run checks. The
+  developer later reported independent tests and selected manual browser
+  workflows; these are recorded separately below. Existing Mongoose
+  deprecation warning remains non-blocking.
+- **Limitations:** Legacy tickets have no synthesized SLA data. The scheduler
+  is process-local and has no distributed lease; conditional MongoDB writes
+  prevent duplicate ticket events in races. No commit, merge, push, or
+  deployment was performed.
+
+## Independent Phase 5 developer verification
+
+- **Reported by:** Developer, after independently running the automated
+  checks and completing the listed browser workflows.
+- **Automated results:** `npm test` — 49 passed, 0 failed, 0 skipped in
+  5,313.3987 ms; `npm test -w frontend` — 20 passed, 0 failed, 0 skipped in
+  323.9178 ms; `npm run build -w frontend` — successful, 58 modules
+  transformed in 2.77 seconds.
+- **Manual results reported:** Administrator policy management, persistence,
+  temporary Urgent target change and restoration; correct ticket snapshots
+  and deadlines; scheduler breach detection, escalation/system activity and
+  duplicate prevention; priority edits preserving deadlines; late completion
+  and reopening-cycle behavior; terminal closure; on-time Met indicators;
+  legacy ticket behavior; and employee denial from SLA policy administration.
+  The specific reopened-cycle escalation count increased from two to three.
+- **Verification distinction:** These are developer-reported independent
+  checks, not CodeZero-run browser tests. No exhaustive source inspection or
+  browser scenarios beyond those reported are claimed.
+- **Limitations:** Monitoring remains process-local, SLA clocks use elapsed
+  calendar time, and first response is represented by the first
+  `assigned → in_progress` status transition. The frontend test setup has no
+  mounted React component integration tests. The Mongoose deprecation warning
+  remains non-blocking.

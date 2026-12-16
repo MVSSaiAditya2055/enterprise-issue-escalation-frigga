@@ -34,6 +34,22 @@ test('apiRequest sends the supplied bearer token to administrator endpoints', as
   assert.equal(requestOptions.options.headers.Authorization, 'Bearer admin-session-token');
 });
 
+test('apiRequest sends the supplied bearer token to SLA policy endpoints', async () => {
+  let requestOptions;
+  globalThis.fetch = async (url, options) => {
+    requestOptions = { url, options };
+    return new Response(JSON.stringify({
+      success: true,
+      data: { policies: [] },
+      error: null
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  await apiRequest('/admin/sla-policies', { token: 'sla-admin-token' });
+
+  assert.equal(requestOptions.options.headers.Authorization, 'Bearer sla-admin-token');
+});
+
 test('apiRequest sends the supplied bearer token to ticket endpoints', async () => {
   let requestOptions;
   globalThis.fetch = async (url, options) => {

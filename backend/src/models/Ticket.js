@@ -9,13 +9,33 @@ const activityChangeSchema = new mongoose.Schema({
 const ticketActivitySchema = new mongoose.Schema({
   eventType: {
     type: String,
-    enum: ['ticket_created', 'content_updated', 'assigned', 'reassigned', 'status_changed', 'reopened', 'closed'],
+    enum: [
+      'ticket_created',
+      'content_updated',
+      'assigned',
+      'reassigned',
+      'status_changed',
+      'reopened',
+      'closed',
+      'response_sla_breached',
+      'resolution_sla_breached',
+      'ticket_escalated'
+    ],
+    required: true
+  },
+  actorType: {
+    type: String,
+    enum: ['user', 'system'],
+    default: 'user',
     required: true
   },
   actor: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: true
+    default: null,
+    required() {
+      return this.actorType === 'user';
+    }
   },
   occurredAt: {
     type: Date,
@@ -27,6 +47,42 @@ const ticketActivitySchema = new mongoose.Schema({
     default: []
   }
 }, { _id: true });
+
+const slaBreachSchema = new mongoose.Schema({
+  deadlineAt: { type: Date, required: true },
+  detectedAt: { type: Date, required: true }
+}, { _id: false });
+
+const resolutionCycleSchema = new mongoose.Schema({
+  cycleNumber: { type: Number, required: true, min: 1 },
+  startedAt: { type: Date, required: true },
+  deadlineAt: { type: Date, required: true },
+  resolvedAt: { type: Date, default: null },
+  breach: { type: slaBreachSchema, default: null }
+}, { _id: false });
+
+const slaEscalationSchema = new mongoose.Schema({
+  reason: { type: String, enum: ['response', 'resolution'], required: true },
+  cycleNumber: { type: Number, default: null },
+  deadlineAt: { type: Date, required: true },
+  detectedAt: { type: Date, required: true },
+  escalatedAt: { type: Date, required: true }
+}, { _id: false });
+
+const ticketSlaSchema = new mongoose.Schema({
+  policySnapshot: {
+    priority: { type: String, enum: ['low', 'medium', 'high', 'urgent'], required: true },
+    responseTimeMinutes: { type: Number, required: true },
+    resolutionTimeMinutes: { type: Number, required: true },
+    policyVersion: { type: Number, required: true },
+    capturedAt: { type: Date, required: true }
+  },
+  responseDeadlineAt: { type: Date, required: true },
+  firstResponseAt: { type: Date, default: null },
+  responseBreach: { type: slaBreachSchema, default: null },
+  resolutionCycles: { type: [resolutionCycleSchema], default: [] },
+  escalations: { type: [slaEscalationSchema], default: [] }
+}, { _id: false });
 
 const ticketSchema = new mongoose.Schema({
   ticketId: {
@@ -79,6 +135,10 @@ const ticketSchema = new mongoose.Schema({
   activities: {
     type: [ticketActivitySchema],
     default: []
+  },
+  sla: {
+    type: ticketSlaSchema,
+    default: undefined
   }
 }, {
   timestamps: true
@@ -88,6 +148,20 @@ ticketSchema.index({ ticketId: 1 }, { name: 'ticketId_unique', unique: true });
 ticketSchema.index({ createdAt: -1, _id: -1 }, { name: 'ticket_createdAt_id_desc' });
 ticketSchema.index({ createdBy: 1, createdAt: -1, _id: -1 }, { name: 'ticket_creator_createdAt_id_desc' });
 ticketSchema.index({ assignee: 1, createdAt: -1, _id: -1 }, { name: 'ticket_assignee_createdAt_id_desc' });
+ticketSchema.index(
+  { status: 1, 'sla.responseDeadlineAt': 1 },
+  {
+    name: 'ticket_sla_response_due',
+    partialFilterExpression: { 'sla.responseDeadlineAt': { $type: 'date' } }
+  }
+);
+ticketSchema.index(
+  { status: 1, 'sla.resolutionCycles.deadlineAt': 1 },
+  {
+    name: 'ticket_sla_resolution_due',
+    partialFilterExpression: { 'sla.resolutionCycles.deadlineAt': { $type: 'date' } }
+  }
+);
 
 // Explicitly create only this feature's indexes before serving requests, even when autoIndex is disabled.
 ticketSchema.statics.ensureTicketIndexes = async function ensureTicketIndexes() {
@@ -106,6 +180,20 @@ ticketSchema.statics.ensureTicketIndexes = async function ensureTicketIndexes() 
   await this.collection.createIndex(
     { assignee: 1, createdAt: -1, _id: -1 },
     { name: 'ticket_assignee_createdAt_id_desc' }
+  );
+  await this.collection.createIndex(
+    { status: 1, 'sla.responseDeadlineAt': 1 },
+    {
+      name: 'ticket_sla_response_due',
+      partialFilterExpression: { 'sla.responseDeadlineAt': { $type: 'date' } }
+    }
+  );
+  await this.collection.createIndex(
+    { status: 1, 'sla.resolutionCycles.deadlineAt': 1 },
+    {
+      name: 'ticket_sla_resolution_due',
+      partialFilterExpression: { 'sla.resolutionCycles.deadlineAt': { $type: 'date' } }
+    }
   );
 };
 

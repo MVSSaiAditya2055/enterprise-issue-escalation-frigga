@@ -1,0 +1,169 @@
+const Ticket = require('../models/Ticket');
+const {
+  activeResolutionCycle,
+  activitiesForBreach,
+  dueResolutionBreach,
+  dueResponseBreach,
+  escalationRecord
+} = require('./ticketSla');
+const { currentTicketVersion, ticketVersionFilter } = require('../utils/ticketVersion');
+
+const RESPONSE_STATUSES = ['open', 'assigned'];
+const RESOLUTION_STATUSES = ['open', 'assigned', 'in_progress', 'pending'];
+
+async function persistResponseBreach(ticket, breach) {
+  // Compare version, status, deadline, and unset breach together so a concurrent response wins cleanly.
+  const updated = await Ticket.findOneAndUpdate(
+    {
+      $and: [
+        { _id: ticket._id },
+        ticketVersionFilter(currentTicketVersion(ticket)),
+        { status: ticket.status },
+        { status: { $in: RESPONSE_STATUSES } },
+        { 'sla.responseDeadlineAt': breach.deadlineAt },
+        { 'sla.firstResponseAt': null },
+        { 'sla.responseBreach': null }
+      ]
+    },
+    {
+      $set: {
+        'sla.responseBreach': {
+          deadlineAt: breach.deadlineAt,
+          detectedAt: breach.detectedAt
+        }
+      },
+      $push: {
+        activities: { $each: activitiesForBreach(breach) },
+        'sla.escalations': { $each: [escalationRecord(breach)] }
+      },
+      $inc: { __v: 1 }
+    },
+    { returnDocument: 'after', runValidators: true }
+  );
+  return Boolean(updated);
+}
+
+async function persistResolutionBreach(ticket, cycle, breach) {
+  // Match the exact still-active cycle; an update/reopen racing this scan invalidates its snapshot.
+  const updated = await Ticket.findOneAndUpdate(
+    {
+      $and: [
+        { _id: ticket._id },
+        ticketVersionFilter(currentTicketVersion(ticket)),
+        { status: ticket.status },
+        { status: { $in: RESOLUTION_STATUSES } },
+        {
+          'sla.resolutionCycles': {
+            $elemMatch: {
+              cycleNumber: cycle.cycleNumber,
+              deadlineAt: cycle.deadlineAt,
+              resolvedAt: null,
+              breach: null
+            }
+          }
+        }
+      ]
+    },
+    {
+      $set: {
+        'sla.resolutionCycles.$.breach': {
+          deadlineAt: breach.deadlineAt,
+          detectedAt: breach.detectedAt
+        }
+      },
+      $push: {
+        activities: { $each: activitiesForBreach(breach) },
+        'sla.escalations': { $each: [escalationRecord(breach)] }
+      },
+      $inc: { __v: 1 }
+    },
+    { returnDocument: 'after', runValidators: true }
+  );
+  return Boolean(updated);
+}
+
+async function scanDueTickets(now) {
+  let responseBreaches = 0;
+  let resolutionBreaches = 0;
+
+  // Indexed cursors bound memory use even when a backlog contains many overdue tickets.
+  const responseCandidates = Ticket.find({
+    status: { $in: RESPONSE_STATUSES },
+    'sla.responseDeadlineAt': { $lte: now },
+    'sla.firstResponseAt': null,
+    'sla.responseBreach': null
+  }).select('_id __v status sla').cursor();
+
+  for await (const ticket of responseCandidates) {
+    const breach = dueResponseBreach(ticket.sla, now);
+    if (breach && await persistResponseBreach(ticket, breach)) responseBreaches += 1;
+  }
+
+  const resolutionCandidates = Ticket.find({
+    status: { $in: RESOLUTION_STATUSES },
+    'sla.resolutionCycles': {
+      $elemMatch: { deadlineAt: { $lte: now }, resolvedAt: null, breach: null }
+    }
+  }).select('_id __v status sla').cursor();
+
+  for await (const ticket of resolutionCandidates) {
+    const cycle = activeResolutionCycle(ticket.sla);
+    const breach = dueResolutionBreach(ticket.sla, now);
+    if (cycle && breach && await persistResolutionBreach(ticket, cycle, breach)) {
+      resolutionBreaches += 1;
+    }
+  }
+  return { responseBreaches, resolutionBreaches };
+}
+
+// Expose the scanner and timer lifecycle separately so tests can inject time and scheduling.
+function createSlaMonitor({
+  intervalMs,
+  clock = () => new Date(),
+  logger = console,
+  scan = scanDueTickets,
+  setIntervalFn = setInterval,
+  clearIntervalFn = clearInterval
+}) {
+  if (!Number.isSafeInteger(intervalMs) || intervalMs < 1) {
+    throw new TypeError('A positive integer SLA monitor interval is required.');
+  }
+  let timer = null;
+  let inFlight = null;
+  let stopped = false;
+
+  function runOnce() {
+    if (stopped) return Promise.resolve({ stopped: true });
+    // Share one promise across timer/manual triggers so this process never overlaps scans.
+    if (inFlight) return inFlight;
+
+    inFlight = Promise.resolve()
+      .then(() => scan(new Date(clock())))
+      .catch((error) => {
+        logger.error('SLA monitoring run failed:', error);
+        return { error };
+      })
+      .finally(() => { inFlight = null; });
+    return inFlight;
+  }
+
+  function start() {
+    if (timer) return;
+    stopped = false;
+    timer = setIntervalFn(() => { void runOnce(); }, intervalMs);
+    timer.unref?.();
+    void runOnce();
+  }
+
+  async function stop() {
+    stopped = true;
+    if (timer) clearIntervalFn(timer);
+    timer = null;
+    // Let an active cursor/update finish before the caller disconnects MongoDB.
+    if (inFlight) await inFlight;
+  }
+
+  return { runOnce, start, stop };
+}
+
+module.exports = { createSlaMonitor, scanDueTickets };

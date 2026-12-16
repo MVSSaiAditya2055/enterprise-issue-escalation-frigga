@@ -3,6 +3,8 @@ const USER_ROLES = ['administrator', 'support_manager', 'support_agent', 'employ
 const TICKET_CATEGORIES = ['account_access', 'hardware', 'software', 'network', 'other'];
 const TICKET_PRIORITIES = ['low', 'medium', 'high', 'urgent'];
 const TICKET_STATUSES = ['open', 'assigned', 'in_progress', 'pending', 'resolved', 'closed'];
+const SLA_PRIORITIES = ['low', 'medium', 'high', 'urgent'];
+const MAX_SLA_DURATION_MINUTES = 525600;
 const TICKET_ID_PATTERN = /^RN-[0-9A-HJKMNP-TV-Z]{16}$/i;
 const USER_ID_PATTERN = /^[a-f\d]{24}$/i;
 
@@ -187,6 +189,27 @@ function validateTicketAssignment(body) {
   return validateExpectedVersion(body.expectedVersion);
 }
 
+function validateSlaPolicyUpdate(body) {
+  if (!isRequestObject(body)) return 'An SLA policy object is required.';
+  const allowed = ['responseTimeMinutes', 'resolutionTimeMinutes', 'expectedVersion'];
+  if (Object.keys(body).length !== allowed.length
+    || allowed.some((key) => !Object.hasOwn(body, key))
+    || Object.keys(body).some((key) => !allowed.includes(key))) {
+    return 'Provide responseTimeMinutes, resolutionTimeMinutes, and expectedVersion only.';
+  }
+  if (!Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0) {
+    return 'expectedVersion must be a non-negative safe integer.';
+  }
+  for (const field of ['responseTimeMinutes', 'resolutionTimeMinutes']) {
+    if (!Number.isSafeInteger(body[field])
+      || body[field] < 1
+      || body[field] > MAX_SLA_DURATION_MINUTES) {
+      return `${field} must be an integer between 1 and ${MAX_SLA_DURATION_MINUTES}.`;
+    }
+  }
+  return null;
+}
+
 function validateTicketListQuery(query = {}) {
   return validatePaginationQuery(query, 'Ticket-list');
 }
@@ -224,6 +247,7 @@ module.exports = {
   TICKET_ID_PATTERN,
   TICKET_PRIORITIES,
   TICKET_STATUSES,
+  SLA_PRIORITIES,
   USER_ROLES,
   validateAdminUserCreation,
   validateAdminUserUpdate,
@@ -236,5 +260,6 @@ module.exports = {
   validateTicketListQuery,
   validateTicketStatusUpdate,
   validateTicketUpdate,
+  validateSlaPolicyUpdate,
   validateUserListQuery
 };

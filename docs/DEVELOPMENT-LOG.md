@@ -191,3 +191,64 @@ configuration changed during this correction.
   state; and compatibility with existing Phase 3 tickets were verified.
 - The existing Mongoose deprecation warning remains non-blocking. These are
   independent developer results, separate from the CodeZero-run checks above.
+
+## Phase 5 — SLA monitoring and escalation
+
+- Added persistent, unique priority SLA policies with safe insert-only default
+  initialization, administrator-only version-checked policy editing, and
+  validation that limits durations to positive whole minutes.
+- New tickets capture the original priority policy and UTC response and
+  resolution deadlines. Priority or policy changes do not revise existing
+  ticket snapshots; pending status and reassignment do not pause or reset
+  clocks.
+- Added per-cycle resolution tracking. The first assigned-to-in-progress
+  transition records first response; reopening starts only a new resolution
+  cycle and preserves response data and prior cycles/escalations.
+- Added a configurable in-process monitor with a 60-second default and
+  1,000–3,600,000 ms bounds. It starts after database/index/policy setup,
+  coalesces overlapping runs, logs failures, and stops cleanly while awaiting
+  active monitoring.
+- Breaches store the actual deadline separately from detection time.
+  Version-conditional single-document writes atomically persist each breach,
+  escalation, system activity, and version increment. Late responses and
+  resolutions are detected during their status mutation, not left for a later
+  scheduler pass. System activity has no fabricated actor.
+- Added administrator policy management, SLA deadline/breach/escalation
+  indicators on tickets, and system-event labels in the activity timeline.
+  Legacy tickets remain available without fabricated SLA timestamps.
+- Added tests for defaults and policy safety/authorization, deadline snapshots,
+  late response and resolution, monitoring idempotence, concurrent status and
+  monitor updates, reopening cycles, legacy tickets, and frontend indicators.
+- CodeZero-run verification: backend `npm test` passed 49 tests with 0
+  failures and 0 skips; frontend `npm test -w frontend` passed 20 tests with
+  0 failures and 0 skips; `npm run build -w frontend` succeeded with 58
+  modules transformed in 1.79 seconds. The configured isolated MongoDB test
+  database was used. `git diff --check` passed.
+- At implementation time, independent developer or manual browser verification
+  had not yet been reported; the subsequent results are recorded below. The
+  existing Mongoose `new` option deprecation warning remains non-blocking.
+- No commit, merge, push, or deployment was performed.
+
+## Independent Phase 5 developer verification
+
+- The developer independently ran `npm test`: 49 passed, 0 failed, 0 skipped
+  in 5,313.3987 ms; `npm test -w frontend`: 20 passed, 0 failed, 0 skipped
+  in 323.9178 ms; and `npm run build -w frontend`: successful, 58 modules
+  transformed in 2.77 seconds.
+- The developer manually verified administrator SLA policy editing and
+  persistence, the temporary 1/2-minute Urgent targets and restoration to
+  30/240 minutes, ticket snapshots/deadlines, scheduler breach detection,
+  escalation/system activity, and repeated-run deduplication.
+- The developer also verified priority edits preserve deadlines; late
+  response/resolution timestamps and breaches; reopening preserving response
+  state while adding a resolution cycle; escalation count increasing from
+  two to three for a reopened-cycle breach; closure retaining SLA records and
+  remaining terminal; on-time completion showing Met without escalation;
+  legacy ticket availability with SLA tracking unavailable; and employee
+  denial from administrator policy management.
+- This is independent developer verification, separate from the CodeZero-run
+  results above. It covers the reported checks only; no exhaustive source
+  inspection or unreported browser scenarios are claimed. Mounted React
+  component integration tests are absent. The process-local scheduler,
+  elapsed-calendar-time clocks, and status-transition first-response proxy
+  remain limitations.

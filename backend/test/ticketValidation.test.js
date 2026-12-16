@@ -6,6 +6,7 @@ const {
   validateTicketId,
   validateTicketAssignment,
   validateTicketListQuery,
+  validateSlaPolicyUpdate,
   validateTicketStatusUpdate,
   validateTicketUpdate
 } = require('../src/utils/validation');
@@ -58,6 +59,21 @@ test('assignment requires a valid agent ID and non-negative expected version', (
   assert.match(validateTicketAssignment({ assigneeId: 'invalid', expectedVersion: 0 }), /ID/i);
   assert.match(validateTicketAssignment({ assigneeId: '0123456789abcdef01234567', expectedVersion: -1 }), /expectedVersion/i);
   assert.match(validateTicketAssignment({ assigneeId: '0123456789abcdef01234567', expectedVersion: 0, activities: [] }), /only/i);
+});
+
+test('SLA policy updates accept bounded integer durations and a version only', () => {
+  const validPolicy = {
+    responseTimeMinutes: 30,
+    resolutionTimeMinutes: 240,
+    expectedVersion: 0
+  };
+  assert.equal(validateSlaPolicyUpdate(validPolicy), null);
+  assert.match(validateSlaPolicyUpdate(null), /object/i);
+  assert.match(validateSlaPolicyUpdate({ ...validPolicy, responseTimeMinutes: 0 }), /between 1/i);
+  assert.match(validateSlaPolicyUpdate({ ...validPolicy, resolutionTimeMinutes: 525601 }), /between 1/i);
+  assert.match(validateSlaPolicyUpdate({ ...validPolicy, responseTimeMinutes: 1.5 }), /integer/i);
+  assert.match(validateSlaPolicyUpdate({ ...validPolicy, expectedVersion: -1 }), /expectedVersion/i);
+  assert.match(validateSlaPolicyUpdate({ ...validPolicy, sla: {} }), /only/i);
 });
 
 test('ticket IDs and pagination reject malformed and unsafe values', () => {

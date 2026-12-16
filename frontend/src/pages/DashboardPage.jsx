@@ -9,13 +9,13 @@ const ROLE_LABELS = {
 };
 
 const ROLE_DESCRIPTIONS = {
-  administrator: 'Manage user accounts and access for your service desk.',
-  support_manager: 'Your manager workspace is ready. Ticket and workload tools are not part of this phase.',
-  support_agent: 'Your agent workspace is ready. Ticket tools are not part of this phase.',
-  employee: 'Your employee workspace is ready. Ticket requests are not part of this phase.'
+  administrator: 'Manage user accounts, SLA policies and service desk access.',
+  support_manager: 'Assign tickets, oversee service levels and manage the support queue.',
+  support_agent: 'Work tickets assigned to you and track their response and resolution targets.',
+  employee: 'Create tickets, follow their status and review service-level information.'
 };
 
-// Show role-appropriate capabilities without implying that ticket workflows already exist.
+// Show role-appropriate service desk capabilities.
 export default function DashboardPage() {
   const { user, logout } = useAuth();
 
@@ -27,6 +27,7 @@ export default function DashboardPage() {
           <Link to="/tickets">{user.role === 'employee' ? 'My tickets' : 'Tickets'}</Link>
           <Link to="/tickets/new">Create ticket</Link>
           {user.role === 'administrator' && <Link to="/admin/users">User management</Link>}
+          {user.role === 'administrator' && <Link to="/admin/sla-policies">SLA policies</Link>}
           <span>{user.name}</span>
           <button className="button button-secondary" onClick={logout}>Sign out</button>
         </div>

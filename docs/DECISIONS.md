@@ -81,3 +81,48 @@
   indexes; add assignee-plus-created-time ordering for agent queue reads.
   Activity remains embedded for atomicity and simplicity; long-term history
   growth may require a separately designed retention or archival policy.
+
+## Phase 5 — SLA monitoring and escalation
+
+- **Persistent policy:** Store one policy for each existing priority
+  (`low`, `medium`, `high`, `urgent`) with durations in whole minutes. Defaults
+  are low 1,440/4,320, medium 480/2,880, high 120/1,440, and urgent 30/240
+  (response/resolution). A unique priority index prevents duplicates.
+  Startup uses insert-only defaults so administrator edits survive restarts;
+  policy updates are administrator-only and version-checked.
+- **Snapshot and clocks:** A ticket captures its policy values, policy
+  version, and priority at creation. Both deadlines are UTC timestamps based
+  on elapsed calendar time from creation. Later changes to ticket priority
+  or policy do not silently revise existing deadlines. Pending status and
+  reassignment do not pause or reset timers.
+- **Response and resolution meaning:** The first `assigned → in_progress`
+  transition records the first response. The initial resolution cycle starts
+  at ticket creation. Reopening a resolved ticket appends a new resolution
+  cycle using the captured resolution duration; response deadline, first
+  response, response breach, and previous resolution cycles/escalations are
+  preserved. Each resolution breach is keyed to its cycle.
+- **Breach and escalation:** Store the actual SLA deadline separately from
+  `detectedAt` and `escalatedAt`. A late response/resolution checks its
+  deadline during the status mutation and appends the breach, escalation, and
+  system activity with the status change atomically, so it cannot be missed
+  between monitor runs. The monitor detects other overdue open/active tickets.
+  Escalation is informational: it does not change ticket priority, assignee,
+  or lifecycle. Duplicate breach/escalation entries are prevented through
+  conditional single-document writes.
+- **System activity:** Automated events use `actorType: system` and no actor
+  reference. Existing human activity records remain valid. No administrator
+  or other synthetic user is created to represent the scheduler.
+- **Scheduler and concurrency:** Start the in-process monitor only after a
+  successful MongoDB connection, index setup, and policy initialization. The
+  interval defaults to 60 seconds and accepts 1–60 minutes. Runs within one
+  process do not overlap; failures are logged, and shutdown clears the timer
+  and waits for active work. Breach, escalation, activity, and `__v`
+  increments use one conditional ticket update, compatible with standalone
+  MongoDB. User-visible ticket mutations use the existing `expectedVersion`
+  compare-and-swap, so stale client submissions return 409.
+- **Legacy and limitations:** Tickets without an SLA snapshot remain usable
+  and report SLA tracking as unavailable. No historical SLA deadlines,
+  first responses, or breaches are fabricated. The scheduler is in-process,
+  so separate application processes each monitor their own work; no
+  distributed scheduler/lease is introduced. Very long embedded histories
+  remain subject to MongoDB document-size limits.

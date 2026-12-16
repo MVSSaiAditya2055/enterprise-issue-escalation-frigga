@@ -7,6 +7,7 @@ const request = require('supertest');
 const createApp = require('../src/app');
 const Ticket = require('../src/models/Ticket');
 const User = require('../src/models/User');
+const { initializeDefaultPolicies } = require('../src/services/slaPolicyService');
 const {
   developmentDatabaseName,
   enabled,
@@ -69,6 +70,7 @@ test('ticket assignment, lifecycle, history, and version checks respect roles', 
     await User.ensureBootstrapAdminIndex();
     await User.init();
     await Ticket.ensureTicketIndexes();
+    await initializeDefaultPolicies();
 
     const employee = await createUser('employee', 'TicketEmployee');
     const otherEmployee = await createUser('employee', 'OtherTicketEmployee');

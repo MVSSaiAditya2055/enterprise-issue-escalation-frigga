@@ -151,3 +151,74 @@ The existing Mongoose deprecation warning remains non-blocking. These results
 are independent developer verification and are distinct from the earlier
 CodeZero-run implementation checks above. Automated React component/browser
 integration tests remain absent.
+
+## Phase 5 verification
+
+| Command | Result |
+| --- | --- |
+| `npm test` | **CodeZero-run:** 49 passed, 0 failed, 0 skipped, including isolated MongoDB SLA integration tests. |
+| `npm test -w frontend` | **CodeZero-run:** 20 passed, 0 failed, 0 skipped. |
+| `npm run build -w frontend` | **CodeZero-run:** successful; 58 modules transformed in 1.79 seconds. |
+| `git diff --check` | **CodeZero-run:** passed. |
+
+Phase 5 backend coverage includes insert-only policy initialization and
+preservation of configured values, administrator authorization and versioned
+policy updates, duration validation, deadline calculation from the captured
+priority snapshot, late first responses and resolutions recorded before a
+monitor run, breach deadline versus detection timestamps, repeated monitor
+deduplication, concurrent monitor/status mutations, reopening with preserved
+response and previous resolution history, and legacy ticket compatibility.
+Tests use the existing isolated `MONGODB_TEST_URI`; no development database
+was used. Frontend tests cover legacy SLA availability, status indicators,
+reopened-cycle display, and explicit bearer-token calls. The automated test
+setup has no mounted React component integration tests.
+
+## Independent Phase 5 developer verification
+
+| Command | Result |
+| --- | --- |
+| `npm test` | **Developer independently verified:** 49 passed, 0 failed, 0 skipped; 5,313.3987 ms. |
+| `npm test -w frontend` | **Developer independently verified:** 20 passed, 0 failed, 0 skipped; 323.9178 ms. |
+| `npm run build -w frontend` | **Developer independently verified:** successful; 58 modules transformed in 2.77 seconds. |
+
+The developer reported successful manual browser verification of:
+
+- Administrator policy management and persistence, temporary Urgent targets
+  of 1-minute response and 2-minute resolution, restoration to 30/240
+  minutes, and new tickets using the restored policy.
+- Ticket creation with the expected snapshot/deadlines; scheduler-detected
+  response/resolution breaches; escalation and system activity; and no
+  duplicate escalations on repeated monitoring runs.
+- Priority edits preserving deadlines; late responses/resolutions retaining
+  breach records while recording completion; reopening adding a resolution
+  cycle without resetting first-response data; and a reopened-cycle breach
+  increasing escalation count from two to three.
+- Closure retaining SLA records and preventing reopening; on-time response
+  and resolution displaying Met without escalation; legacy tickets remaining
+  accessible with SLA tracking unavailable; and employee denial from the
+  administrator policy page.
+
+These are the developer's reported checks, not CodeZero-run browser tests.
+No additional manual scenarios or exhaustive source inspection are claimed.
+The existing Mongoose `new` option deprecation warning remains non-blocking.
+
+Business rules: the first `assigned → in_progress` transition is the first
+response; the initial resolution clock starts at ticket creation; deadlines
+use elapsed UTC calendar time and the policy snapshot for the ticket's
+original priority. Later priority or policy edits do not change existing
+deadlines. Pending status and reassignment do not pause clocks. Reopening adds
+only a new resolution cycle, retaining first-response data and earlier
+resolution and escalation history. The in-process monitor defaults to 60
+seconds and accepts 1,000–3,600,000 ms. System-generated breach/escalation
+events are persisted atomically with the ticket mutation and have no user
+actor. Legacy tickets without SLA data remain usable and are not backfilled.
+
+The existing Mongoose deprecation warning for the `new` option in an
+administrator-management `findOneAndUpdate()` remains non-blocking. The
+monitor is process-local rather than a distributed scheduler; multiple
+backend processes can independently scan and race safely through conditional
+single-document writes, but scheduling is not coordinated across them. SLA
+deadlines use elapsed calendar time, not business hours, and first response is
+the first `assigned → in_progress` status transition because comments are not
+implemented. Mounted React component integration tests are not part of the
+current frontend test setup.

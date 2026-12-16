@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { resolveStatusSelection } from '../utils/ticketStatus.js';
 import { availableStatusChanges } from '../utils/ticketTransitions.js';
 import TicketActivityTimeline from '../components/TicketActivityTimeline';
+import TicketSlaSummary from '../components/TicketSlaSummary';
 
 function formatLabel(value) {
   return value.replaceAll('_', ' ');
@@ -156,6 +157,7 @@ export default function TicketDetailPage() {
         <nav className="account-menu" aria-label="Ticket navigation">
           <Link to="/tickets">Tickets</Link>
           {user.role === 'administrator' && <Link to="/admin/users">User management</Link>}
+          {user.role === 'administrator' && <Link to="/admin/sla-policies">SLA policies</Link>}
           <span>{user.name}</span>
           <button className="button button-secondary" onClick={logout}>Sign out</button>
         </nav>
@@ -259,6 +261,7 @@ export default function TicketDetailPage() {
                 </button>
               </form>
             )}
+            <TicketSlaSummary sla={ticket.sla} status={ticket.status} />
             <TicketActivityTimeline activities={ticket.activities} />
           </>
         )}

@@ -2,11 +2,18 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { formatSlaState, getSlaIndicators } from '../utils/sla.js';
 
 const PAGE_SIZE = 25;
 
 function formatLabel(value) {
   return value.replaceAll('_', ' ');
+}
+
+function formatSlaSummary(ticket) {
+  const sla = getSlaIndicators(ticket.sla, ticket.status);
+  if (!sla.available) return 'Unavailable';
+  return `${formatSlaState(sla.response)} response / ${formatSlaState(sla.resolution)} resolution${sla.escalated ? ' · Escalated' : ''}`;
 }
 
 // Load only the server-authorized ticket page; the backend scopes employee results to their owner ID.
@@ -43,6 +50,7 @@ export default function TicketListPage() {
         <nav className="account-menu" aria-label="Ticket navigation">
           <Link to="/dashboard">Workspace</Link>
           {user.role === 'administrator' && <Link to="/admin/users">User management</Link>}
+          {user.role === 'administrator' && <Link to="/admin/sla-policies">SLA policies</Link>}
           <span>{user.name}</span>
           <button className="button button-secondary" onClick={logout}>Sign out</button>
         </nav>
@@ -69,7 +77,7 @@ export default function TicketListPage() {
               <div className="ticket-table-wrap">
                 <table>
                   <thead>
-                    <tr><th>Ticket</th><th>Title</th><th>Category</th><th>Priority</th><th>Status</th><th>Assignee</th><th>Created</th></tr>
+                    <tr><th>Ticket</th><th>Title</th><th>Category</th><th>Priority</th><th>Status</th><th>Assignee</th><th>SLA</th><th>Created</th></tr>
                   </thead>
                   <tbody>
                     {tickets.map((ticket) => (
@@ -80,6 +88,7 @@ export default function TicketListPage() {
                         <td>{formatLabel(ticket.priority)}</td>
                         <td>{formatLabel(ticket.status)}</td>
                         <td>{ticket.assignee?.name || 'Unassigned'}</td>
+                        <td>{formatSlaSummary(ticket)}</td>
                         <td>{new Date(ticket.createdAt).toLocaleDateString()}</td>
                       </tr>
                     ))}

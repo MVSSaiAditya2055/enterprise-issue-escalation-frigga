@@ -147,7 +147,7 @@ h2 { margin: 0 0 8px; font-size: 1.15rem; }
 .ticket-content { max-width: 1120px; }
 .ticket-page-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .ticket-page-heading .muted { margin: 8px 0 0; text-transform: capitalize; }
-.ticket-list-panel, .ticket-form-panel, .ticket-detail-panel, .ticket-assignment-form, .ticket-activity-panel {
+.ticket-list-panel, .ticket-form-panel, .ticket-detail-panel, .ticket-assignment-form, .ticket-activity-panel, .ticket-sla-panel, .sla-policy-form {
   margin-top: 24px;
   padding: 24px;
   border: 1px solid #e3eaf3;
@@ -197,7 +197,24 @@ h2 { margin: 0 0 8px; font-size: 1.15rem; }
 .ticket-activity-heading time { color: #66748a; font-size: .84rem; }
 .ticket-activity-list p { margin: 4px 0; }
 .ticket-activity-list ul { margin: 8px 0 0; padding-left: 20px; color: #526179; }
+.ticket-sla-panel { margin-top: 24px; }
+.sla-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sla-panel-heading h2 { margin: 0; }
+.sla-escalation-badge { padding: 5px 9px; border-radius: 999px; color: #9f1d20; background: #fee4e2; font-size: .8rem; font-weight: 700; }
+.sla-escalation-note { color: #9f1d20; font-size: .88rem; }
+.sla-state { display: inline-block; padding: 3px 8px; border-radius: 999px; background: #eaf2fd; color: #245eae; font-size: .8rem; font-weight: 700; }
+.sla-state-breached, .sla-state-overdue { background: #fee4e2; color: #9f1d20; }
+.sla-state-met { background: #dcfae6; color: #067647; }
+.sla-policy-list { display: grid; gap: 18px; margin-top: 24px; }
+.sla-policy-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.sla-policy-form h2, .sla-policy-form button { grid-column: 1 / -1; }
+.sla-policy-form label { display: grid; gap: 7px; color: #34445c; font-size: .88rem; font-weight: 600; }
+.sla-policy-form input { width: 100%; min-width: 0; padding: 10px 11px; border: 1px solid #d5deea; border-radius: 7px; background: #fff; }
 
+@media (max-width: 760px) {
+  .topbar { height: auto; min-height: 72px; flex-wrap: wrap; gap: 12px; padding-top: 14px; padding-bottom: 14px; }
+  .account-menu { flex-wrap: wrap; justify-content: flex-end; }
+}
 @media (max-width: 520px) {
   .auth-card { padding: 30px 22px; }
   .account-menu { gap: 10px; }
@@ -209,6 +226,8 @@ h2 { margin: 0 0 8px; font-size: 1.15rem; }
   .ticket-page-heading { align-items: flex-start; flex-direction: column; }
   .ticket-form, .ticket-properties { grid-template-columns: 1fr; }
   .ticket-assignment-form { grid-template-columns: 1fr; }
+  .sla-policy-form { grid-template-columns: 1fr; }
+  .sla-policy-form h2, .sla-policy-form button { grid-column: auto; }
   .ticket-assignment-form h2, .ticket-assignment-form .form-error, .ticket-assignment-form > .muted, .ticket-assignment-form .assignment-pagination { grid-column: auto; }
   .assignment-pagination, .ticket-activity-heading { align-items: flex-start; flex-direction: column; }
   .ticket-form label:nth-child(2), .ticket-form .form-error, .ticket-form button, .ticket-properties div:first-child { grid-column: auto; }

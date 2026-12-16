@@ -111,6 +111,54 @@ credentials as arguments or log the password. It refuses to bootstrap when an
 administrator already exists. The app API cannot demote/deactivate an
 administrator; emergency recovery is an operator procedure against MongoDB.
 
+## SLA policy management
+
+These endpoints require an active administrator bearer token. Policy durations
+are whole elapsed calendar minutes from 1 through 525,600. Default policies are
+created idempotently at startup only when a priority is missing; existing
+administrator-configured values are preserved.
+
+### `GET /admin/sla-policies`
+
+Returns the four configured existing ticket priorities in priority order:
+
+```json
+{
+  "success": true,
+  "data": {
+    "policies": [{
+      "id": "...",
+      "priority": "high",
+      "responseTimeMinutes": 120,
+      "resolutionTimeMinutes": 1440,
+      "version": 0,
+      "createdAt": "...",
+      "updatedAt": "..."
+    }]
+  },
+  "error": null
+}
+```
+
+### `PATCH /admin/sla-policies/:priority`
+
+Accepts only positive whole-minute response/resolution durations and the
+current policy `expectedVersion`. The priority must be one of the existing
+ticket priorities (`low`, `medium`, `high`, `urgent`); stale versions return
+**409** and invalid values return **400**.
+
+```json
+{
+  "responseTimeMinutes": 120,
+  "resolutionTimeMinutes": 1440,
+  "expectedVersion": 0
+}
+```
+
+Returns `{ "policy": { ... } }` with the incremented version. Policy edits
+apply to tickets created afterward; existing tickets retain their captured
+policy snapshot and deadlines.
+
 ## Ticket management
 
 All ticket endpoints require `Authorization: Bearer <token>` for an active
@@ -131,9 +179,18 @@ statuses are `open`, `assigned`, `in_progress`, `pending`, `resolved`, and
 The public ticket shape includes `id`, `ticketId`, `title`, `description`,
 `category`, `priority`, `status`, safe `createdBy` and `assignee` references,
 `createdAt`, `updatedAt`, and numeric `version`. Detail and mutation
-responses also include `activities`; list responses omit the activity array
-to keep queue results bounded. Safe user references contain only `id`, name,
-email, and role (the assignee may also include `isActive`).
+responses also include `activities` and `sla`; list responses omit the activity
+array to keep queue results bounded. Legacy tickets without an SLA snapshot
+return `sla: null`. Safe user references contain only `id`, name, email, and
+role (the assignee may also include `isActive`).
+
+The SLA response contains the captured `policySnapshot`, `responseDeadlineAt`,
+`firstResponseAt`, optional response breach (`deadlineAt`, `detectedAt`),
+resolution cycles (`cycleNumber`, `startedAt`, `deadlineAt`, `resolvedAt`,
+optional breach), and escalation records (`reason`, optional cycle number,
+actual deadline, detection time, and escalation time). System-generated SLA
+events in `activities` use `actorType: "system"` and a null actor; no user is
+fabricated for automated actions.
 
 ### `POST /tickets`
 
@@ -236,6 +293,40 @@ with a reload-and-retry message; clients must use the latest version from the
 ticket response. MongoDB's single-document compare-and-swap update keeps the
 ticket state and activity entries consistent without transactions or a
 replica set.
+
+### SLA lifecycle rules
+
+- The first response is the first `assigned → in_progress` transition. The
+  response clock starts at ticket creation; if the transition is later than
+  its deadline, the response breach and escalation are recorded atomically
+  with that transition.
+- The resolution clock starts at ticket creation. Pending status and
+  reassignment do not pause or reset either clock. A later priority edit does
+  not change the original priority snapshot or any existing deadline.
+- Reopening a resolved ticket starts a new resolution cycle using the original
+  snapshot's resolution duration. The original response deadline, first
+  response, response breach, and previous resolution cycles/escalations remain
+  unchanged. Each resolution-cycle breach is deduplicated separately.
+- A ticket resolved after its deadline records the resolution breach and
+  escalation in the same version-checked status update, even before the
+  periodic monitor runs. The monitor records any other overdue active
+  response/resolution breaches; it stores the actual deadline separately from
+  the time detection was recorded.
+- SLA timestamps are UTC dates and deadlines use elapsed calendar time.
+  Resolution breaches apply to active cycles on open, assigned, in-progress,
+  and pending tickets. Closed tickets are terminal and are not monitored.
+- Legacy tickets without SLA snapshots continue to work and return no
+  synthesized deadlines or breach history. SLA policies do not backfill old
+  tickets.
+
+The in-process monitor starts only after MongoDB connection, indexes, and
+default policy initialization succeed. Its default interval is 60,000 ms;
+`SLA_MONITOR_INTERVAL_MS` accepts integers from 1,000 to 3,600,000 ms.
+Overlapping runs in one process are coalesced, failures are logged without
+crashing the API, and shutdown stops the timer and waits for active work.
+Ticket breach, escalation, activity, and version changes use atomic
+single-document conditional updates, compatible with standalone MongoDB.
+Escalation records do not alter assignee, status, or priority.
 
 Ticket IDs use a random human-readable identifier backed by a unique MongoDB
 index; collisions are retried a bounded number of times. No counter, replica
