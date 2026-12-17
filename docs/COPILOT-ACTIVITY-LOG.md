@@ -48,14 +48,15 @@ Final safety correction: Both ticket and dashboard integration test database cle
   records are best-effort and do not alter login responses. No transaction,
   replica set, distributed lock, dead-letter queue, or automatic retention
   was added.
-- **Independent developer verification:** None reported. Manual browser
-  verification was not performed or claimed; recommended steps are in
-  `docs/TESTING.md`.
+- **Independent developer verification:** At the time of Copilot's initial
+  implementation report, independent developer and manual browser verification
+  had not yet been performed. Both were subsequently completed, as documented
+  in the independent verification section below and in `docs/TESTING.md`.
 - **Historical attribution:** Phase 8 is recorded under GitHub Copilot Chat.
   The Phase 1–6 CodeZero records in `docs/CODEZERO-ACTIVITY-LOG.md` remain
   unchanged.
 
-## Phase 8 - Independent developer verification
+## Phase 8 — Independent developer verification
 
 - Backend: 77/77 tests passed (11.58 seconds).
 - Frontend: 28/28 tests passed (456.24 ms).
