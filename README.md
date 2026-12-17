@@ -1,96 +1,473 @@
-# ResolveNow Service Desk
 
-ResolveNow is an incrementally developed MERN service desk application. It includes employee registration/login, JWT-protected profile access, backend role-based access control, administrator user management, support account provisioning, ticket creation, assignment, editing, lifecycle management, activity history, configurable SLA policies, automated breach escalation, persistent ticket comments, user-specific in-app notifications, role-specific data dashboards, server-side ticket search, filtering, sorting, and pagination, plus administrator-accessible persistent audit records.
+# ResolveNow — Enterprise Service Desk & Issue Escalation System
 
-The API returns a consistent JSON error response for unknown `/api` endpoints. The frontend displays safe, actionable messages when a request cannot reach the server or receives an invalid response. Profile restoration preserves the saved token on network/server failures and clears it only when the API confirms the session is unauthorized.
+**Report. Assign. Track. Resolve.**
 
-Administrators can list and search users, provision support agent/manager accounts, update non-admin roles, and activate/deactivate non-admin accounts. Initial administrator setup uses an interactive CLI; passwords are entered without echo. Existing administrator accounts cannot be demoted or deactivated through the application. Employees see only their own tickets. Support agents see tickets assigned to them and tickets they created; managers and administrators can see the full queue. Unsupported authenticated ticket roles fail closed. Managers and administrators assign tickets to active support agents. Version checks reject stale edits, and ticket updates and their backend-generated activity entries are saved atomically in one document.
+ResolveNow is a full-stack MERN application designed to simplify internal IT support and enterprise issue management. It provides a centralized platform where employees can report issues, support teams can manage and resolve tickets, and administrators can oversee service performance, access control, and operational accountability.
 
-The lifecycle is Open, Assigned, In Progress, Pending, Resolved, and Closed; Closed is terminal. Legacy tickets without recorded activity or SLA snapshots remain readable and display no fabricated history. SLA policy deadlines are captured when a ticket is created, use elapsed UTC calendar time, and remain based on that original priority snapshot even if the displayed priority changes later. Pending and reassignment do not pause or reset deadlines. Reopening starts a new resolution cycle while preserving first-response data and prior cycles.
+Built as part of the **Frigga Cloud Software Developer Intern Assessment**, the application was developed incrementally across eight phases, with documented engineering decisions, AI-assisted development, automated testing, and independent verification.
 
-Administrators can configure response and resolution targets for the existing low, medium, high, and urgent priorities. A backend monitor runs every 60 seconds by default (`SLA_MONITOR_INTERVAL_MS` can configure 1,000–3,600,000 ms); it records response/resolution breaches and escalations without changing ticket priority, assignee, or lifecycle. Late first responses and resolutions are recorded atomically with the status change, even if they occur between monitor runs.
+---
 
-Ticket comments are stored separately from ticket activity history. Employees can add and view public comments on their own tickets; authorized support staff can also create and view internal notes. Closed tickets remain readable but do not accept new comments. Persistent notifications cover assignment/reassignment, status changes, public comments, internal notes, and SLA escalations. The API rechecks current ticket access and account role when listing/counting/reading notifications, so reassigned or role-changed users no longer see stale restricted notices. Internal note text is never included in notifications.
+## Features & Functionality
 
-The notification dispatcher starts after database indexes and SLA policy initialization, runs every 30 seconds by default (`NOTIFICATION_DISPATCH_INTERVAL_MS` accepts 1,000–3,600,000 ms), avoids overlapping work in one process, and waits for active work at shutdown. Notification intents are written with their source ticket mutation or comment, uniquely upserted per recipient/event, and removed after successful delivery; failed intents remain retryable. Standalone MongoDB does not provide cross-document transactions, so a comment or ticket mutation can succeed while its notification is delayed until a later retry. Audit intents use this same source-document pattern where possible, but final audit records are separate documents; authentication audit writes are best-effort. Both dispatchers are process-local. Ticket search is limited to the public ticket ID, title, and description within the caller's authorized ticket scope. Role-specific dashboard statistics and SLA reports are aggregated from MongoDB records; internal notes are not searched or reported. External notification delivery and ticket deletion are not implemented.
+- **Authentication & Security** — Employee registration, JWT-based authentication, password hashing, protected APIs, and role-based access control.
+- **Ticket Management** — Create, edit, assign, reassign, and track support tickets throughout their lifecycle.
+- **SLA Monitoring & Escalation** — Configurable response and resolution deadlines with automated breach detection and escalation tracking.
+- **Team Collaboration** — Public ticket comments, restricted internal notes, and persistent in-app notifications.
+- **Role-Specific Dashboards** — Personalized ticket statistics, workload distribution, priority breakdowns, and SLA performance analytics.
+- **Search & Filtering** — Server-side keyword search, status and priority filters, sorting, and pagination.
+- **User Administration** — Support account provisioning, role management, and account activation/deactivation.
+- **Audit Logging** — Administrator-accessible records of authentication, ticket operations, account changes, and SLA events.
+- **Operational Reliability** — Centralized error handling, input validation, retryable background processing, health checks, and graceful shutdown.
 
-## Requirements
+## User Roles
 
-- Node.js 20.19 or newer
+| Role | Responsibilities |
+| :--- | :--- |
+| Employee | Report issues, manage personal tickets, track progress, and communicate with support staff. |
+| Support Agent | Manage assigned and personally created tickets, update assigned ticket statuses, and collaborate through comments and internal notes. |
+| Support Manager | Oversee the ticket queue, assign and reassign tickets, monitor workloads, and review SLA performance. |
+| Administrator | Manage users, configure SLA policies, oversee ticket operations, and inspect audit records. |
+
+### Ticket Lifecycle
+
+```text
+Open → Assigned → In Progress → Resolved → Closed
+                       ↕           │
+                    Pending ───────┘
+                       ↑
+             Authorized reopening
+             returns to In Progress
+```
+
+Tickets follow controlled, role-based status transitions. Closed tickets cannot be reopened.
+
+---
+
+## Technology Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| Frontend | React.js, Vite, React Router, CSS3 |
+| Backend | Node.js, Express.js |
+| Database | MongoDB, Mongoose ODM |
+| Authentication | JSON Web Tokens (JWT), bcryptjs |
+| Testing | Node.js Test Runner, Supertest |
+| Development | VS Code, Git, GitHub, npm Workspaces |
+| AI Assistance | CodeZero VS Code Extension, GitHub Copilot Chat |
+
+---
+
+## Application Architecture
+
+ResolveNow follows a modular full-stack architecture, separating presentation, API handling, business logic, and database operations.
+
+```text
+┌──────────────────────────────────────┐
+│           React Frontend             │
+│          localhost:5173              │
+│                                      │
+│  Dashboards · Tickets · Admin Pages  │
+│  Auth Context · API Client           │
+└──────────────────┬───────────────────┘
+                   │
+                   │ REST API / JSON
+                   │ JWT Bearer Authentication
+                   ▼
+┌──────────────────────────────────────┐
+│           Express.js Backend         │
+│          localhost:4000              │
+│                                      │
+│  Routes → Middleware → Controllers   │
+│                  ↓                   │
+│               Services               │
+│                  ↓                   │
+│          Mongoose Models             │
+│                                      │
+│  SLA Monitor · Notification Worker   │
+│  Audit Dispatcher                    │
+└──────────────────┬───────────────────┘
+                   │
+                   │ Mongoose ODM
+                   ▼
+┌──────────────────────────────────────┐
+│               MongoDB                │
+│                                      │
+│  Users · Tickets · SLA Policies      │
+│  Comments · Notifications · Audits   │
+└──────────────────────────────────────┘
+```
+
+### Design Highlights
+
+- Backend-enforced authorization rather than relying solely on frontend restrictions.
+- Centralized validation and consistent JSON error responses.
+- Version-based concurrency checks to prevent stale ticket updates.
+- SLA policy snapshots that preserve original ticket deadlines.
+- Retryable notification and audit processing with duplicate prevention.
+- Sensitive information excluded from audit records.
+
+---
+
+## Project Structure
+
+```text
+ResolveNow/
+├── backend/
+│   ├── src/
+│   │   ├── config/          # Environment and database configuration
+│   │   ├── controllers/     # API request handling
+│   │   ├── middleware/      # Authentication, authorization and errors
+│   │   ├── models/          # MongoDB schemas
+│   │   ├── routes/          # REST API endpoints
+│   │   ├── services/        # Business logic and background processing
+│   │   ├── utils/           # Shared backend utilities
+│   │   ├── app.js           # Express application
+│   │   └── server.js        # Server startup and shutdown
+│   ├── test/                # Backend automated tests
+│   └── package.json
+│
+├── frontend/
+│   ├── src/
+│   │   ├── api/             # API communication
+│   │   ├── context/         # Authentication state
+│   │   ├── pages/           # Application screens
+│   │   └── utils/           # Shared frontend utilities
+│   ├── test/                # Frontend automated tests
+│   └── package.json
+│
+├── docs/                    # Technical and development documentation
+├── screenshots/             # Application and development evidence
+├── .code0/                  # CodeZero task records
+├── .env.example             # Environment configuration template
+├── .gitignore
+├── package.json             # Root workspace scripts
+└── README.md
+```
+
+---
+
+## Setup & Installation
+
+### Prerequisites
+
+- Node.js **20.19 or newer**
 - npm
-- MongoDB (local or hosted)
+- MongoDB — local installation or hosted instance
+- Git
 
-## Run locally
+### 1. Clone the Repository
 
-1. Copy `.env.example` to `.env`.
-2. Set `JWT_SECRET` to a private random value of at least 32 characters and configure `MONGODB_URI`. To run MongoDB-backed tests, uncomment and configure `MONGODB_TEST_URI` with a database name distinct from the development database.
-3. Install dependencies with `npm install`.
-4. Start the API and React development server with `npm run dev`.
-5. To provision the initial administrator, run `npm run provision-admin -w backend` in an interactive terminal and follow the hidden-password prompt.
-6. Open `http://localhost:5173`. The API listens on `http://localhost:4000`.
+```bash
+git clone https://github.com/MVSSaiAditya2055/enterprise-issue-escalation-frigga.git
+cd enterprise-issue-escalation-frigga
+```
 
-Do not commit `.env` or use the example JWT secret outside local setup. Use HTTPS and a deployment-specific secret in hosted environments.
-The bootstrap command accepts no credentials as command-line arguments and displays no password characters. It is intended only for the first administrator; use an administrator account afterward to provision support roles.
-Administrator role/status immutability is intentional: an existing administrator cannot be demoted or deactivated via the app, to prevent application-driven administrator lockout. Emergency account recovery requires an operator action in MongoDB.
+### 2. Install Dependencies
 
-## Verify
+```bash
+npm install
+```
 
-- Run backend tests with `npm test`.
-- Run frontend tests with `npm test -w frontend`.
-- Build the frontend with `npm run build -w frontend`.
-- Check API availability at `GET http://localhost:4000/api/health`.
+The project uses npm workspaces to manage frontend and backend dependencies from the root directory.
 
-The API endpoints, response shapes, and role permissions are documented in [docs/API-REFERENCE.md](./docs/API-REFERENCE.md). See the [feature map](./docs/FEATURE-MAP.md), [architecture decisions](./docs/DECISIONS.md), [development log](./docs/DEVELOPMENT-LOG.md), and [testing notes](./docs/TESTING.md) for implementation status and verification. The [CodeZero activity log](./docs/CODEZERO-ACTIVITY-LOG.md) covers CodeZero assistance through Phase 6; the separate [GitHub Copilot activity log](./docs/COPILOT-ACTIVITY-LOG.md) covers Copilot-assisted work from Phase 7 onward. These logs distinguish tool-run tests from independent developer verification.
+### 3. Configure Environment Variables
 
-The initial SLA defaults (durations are minutes) are: low 1,440 response / 4,320 resolution; medium 480 / 2,880; high 120 / 1,440; urgent 30 / 240. Startup inserts only missing policies and never overwrites administrator edits. SLA deadlines continue to use each ticket's original priority-policy snapshot even when its displayed priority is later changed.
+Copy the provided environment template.
 
-Phase 6 CodeZero-run verification: backend 59/59 tests, frontend 23/23 tests, and a successful production build (62 modules). Independent verification subsequently passed all 82 automated tests and seven manual browser scenarios, with a successful 62-module production build in 1.41 seconds. Documented operational and test limitations are in [docs/TESTING.md](./docs/TESTING.md).
+**Windows (Command Prompt):**
 
-CodeZero-run Phase 5 verification passed: backend 49/49, frontend 20/20, and a successful production build (58 modules, 1.79 seconds). The developer later independently verified backend 49/49 and frontend 20/20, with a successful 58-module production build in 2.77 seconds, and completed the manual browser checks recorded in [docs/TESTING.md](./docs/TESTING.md). The existing Mongoose deprecation warning remains non-blocking. SLA monitoring is process-local, uses elapsed calendar time, and defines first response as the first `assigned → in_progress` transition. The existing frontend test setup has no mounted React component integration tests.
+```cmd
+copy .env.example .env
+```
 
-The developer independently verified Phase 4: backend 37/37, frontend 16/16, and a successful production build (55 modules, 654 ms). All 28 manual browser checklist checks passed, covering employee ownership and activity, manager assignment, assigned-agent lifecycle access, administrator workflows, reassignment visibility, closure restrictions, and Phase 3 ticket compatibility. A Mongoose deprecation warning remains non-blocking. The ticket UI has utility and API-client tests but no automated React component integration tests. Full verification history is in [docs/TESTING.md](./docs/TESTING.md).
+**Linux / macOS:**
 
-Phase 7 adds role-specific dashboards, SLA obligation analytics, and authorized server-side ticket search and filtering. Pending tickets are included in active counts and also reported as a subset. SLA approaching windows use the final 25% of each captured policy duration, capped at 24 hours; compliance rates include completed obligations only and are unavailable when none are completed. See [docs/API-REFERENCE.md](./docs/API-REFERENCE.md) for precise definitions and [docs/TESTING.md](./docs/TESTING.md) for Phase 7 verification.
+```bash
+cp .env.example .env
+```
 
-Phase 7 GitHub Copilot-run verification: backend 64/64 tests and frontend 26/26 tests passed, with 0 failures or skips; the production build succeeded (63 modules transformed in 1.08 seconds), all three dashboard/ticket endpoint probes returned HTTP 200, and `git diff --check` passed. Independent developer verification subsequently passed all 64 backend and 26 frontend tests, with a successful 63-module build in 981 ms. Manual browser checks passed for all four roles.
+Configure the following values in `.env`:
 
-## Phase 8 — audit logging and operational reliability
+| Variable | Description |
+| :--- | :--- |
+| `PORT` | Backend port, default `4000` |
+| `MONGODB_URI` | Development MongoDB connection URI |
+| `MONGODB_TEST_URI` | Separate MongoDB database for automated testing |
+| `JWT_SECRET` | Private random secret of at least 32 characters |
+| `JWT_EXPIRES_IN` | JWT expiration duration |
+| `CLIENT_URL` | Frontend origin |
+| `VITE_API_URL` | Backend API base URL |
 
-Administrators can inspect persistent, append-only audit records at
-`/api/admin/audit-logs`. Successful source-document mutations persist an
-allowlisted audit intent atomically with the mutation where a single MongoDB
-document permits it; an in-process bounded dispatcher inserts unique audit
-records and conditionally clears completed intents. Standalone MongoDB cannot
-atomically commit source mutations with separate audit documents, so audit
-visibility can be delayed during failures. Authentication audit persistence
-is best-effort and does not change login responses. Audit records exclude
-credentials, tokens, password hashes, failed-login identifiers, ticket
-descriptions, comment bodies, and internal-note content.
+For a local MongoDB installation, the database configuration can use:
 
-Startup validates required configuration and initializes the database,
-indexes, and default SLA policies before listening. `GET /api/health` retains
-its liveness contract; `GET /api/ready` reports readiness. SIGINT/SIGTERM
-shutdown drains background work and MongoDB with a bounded deadline. These
-are implementation details; Phase 8 automated results and known limitations
-are recorded in [docs/TESTING.md](./docs/TESTING.md). Independent developer and manual browser verification results are recorded below.
+```env
+MONGODB_URI=mongodb://127.0.0.1:27017/resolvenow
+MONGODB_TEST_URI=mongodb://127.0.0.1:27017/resolvenow_test
+```
 
-Phase 8 Copilot-run verification: backend 77/77 tests, frontend 28/28 tests,
-and the 65-module production build (3.29 seconds) passed; `git diff --check`
-passed.
+Keep the test database separate from the development database.
 
-## Phase 8 - Independent developer verification
+**Never commit `.env`, database credentials, or private JWT secrets to version control.**
 
-- Backend: 77/77 tests passed (11.58 seconds).
-- Frontend: 28/28 tests passed (456.24 ms).
-- Total: 105 tests, zero failures, zero skips.
-- Production build: 65 modules transformed in 1.46 seconds.
-- Manual browser verification covered six scenarios:
-  - Administrator audit interface.
-  - Successful and failed authentication auditing and employee access denial.
-  - Ticket creation, editing, assignment, status transitions and comment auditing.
-  - Audit filtering.
-  - User activation/deactivation and SLA policy update auditing.
-  - Health and readiness endpoints.
-- No blocking functional issues identified during these checks.
-- Independent verification was performed after GitHub Copilot Chat-assisted implementation.
-- Existing CodeZero development records remain unchanged.
+---
+
+## Running the Application
+
+### Start the Frontend & Backend
+
+Ensure MongoDB is running, then execute:
+
+```bash
+npm run dev
+```
+
+| Service | Address |
+| :--- | :--- |
+| React Application | http://localhost:5173 |
+| Express Backend | http://localhost:4000 |
+| API Health | http://localhost:4000/api/health |
+| API Readiness | http://localhost:4000/api/ready |
+
+### Initial Administrator Setup
+
+Open a separate interactive terminal in the project directory:
+
+```bash
+npm run provision-admin -w backend
+```
+
+Follow the interactive prompts to create the initial administrator. Password input is hidden.
+
+Employees can register through the application. Support agent and support manager accounts are provisioned by an administrator.
+
+Existing administrator accounts cannot be demoted or deactivated through the application, preventing accidental administrator lockout.
+
+### Example Application Workflow
+
+1. Register and log in as an employee.
+2. Create a support ticket with a category, description, and priority.
+3. Assign the ticket to an active support agent using a manager or administrator account.
+4. Log in as the assigned agent and update the ticket status.
+5. Exchange comments and monitor SLA deadlines.
+6. Resolve and close the ticket through the authorized workflow.
+7. Review dashboard statistics and administrative audit records.
+
+---
+
+## Testing & Verification
+
+### Backend Tests
+
+```bash
+npm test
+```
+
+### Frontend Tests
+
+```bash
+npm test -w frontend
+```
+
+### Production Build
+
+```bash
+npm run build -w frontend
+```
+
+### Final Verification Results
+
+| Verification | Result |
+| :--- | :--- |
+| Backend automated tests | 77 / 77 passed |
+| Frontend automated tests | 28 / 28 passed |
+| Total automated tests | **105 / 105 passed** |
+| Failed tests | 0 |
+| Skipped tests | 0 |
+| Frontend production build | Successful |
+| Manual browser verification | Completed |
+
+Automated testing covers authentication, authorization, input validation, ticket lifecycle management, assignment, SLA monitoring, notifications, dashboard aggregation, audit logging, and operational reliability.
+
+Manual browser verification was performed across all four application roles. The final development phase was independently verified after AI-assisted implementation.
+
+For detailed test results and verification history, see [Testing & Verification](docs/TESTING.md).
+
+---
+
+## Screenshots & Demonstration
+
+### 1. Employee Dashboard
+
+Personalized ticket statistics, status distribution, priority breakdown, and notification access.
+
+![Employee Dashboard](screenshots/employee-dashboard.png)
+
+### 2. Ticket Management
+
+A sample enterprise VPN connectivity issue demonstrating ticket details, priority, category, editing, and lifecycle status.
+
+![Ticket Management](screenshots/ticket-details.png)
+
+### 3. Running the MERN Application
+
+Concurrent frontend and backend development servers with successful MongoDB connectivity.
+
+![Application Running](screenshots/application-running.png)
+
+### 4. Automated Backend Testing
+
+Independent execution of the backend test suite, with all 77 tests passing.
+
+![Backend Test Results](screenshots/test-results.png)
+
+### 5. CodeZero-Assisted Development
+
+CodeZero development session showing implementation verification, documentation updates, and technical limitations identified during Phase 6.
+
+![CodeZero Development Session](screenshots/codezero-session.png)
+
+---
+
+## AI Development Experience
+
+### CodeZero VS Code Extension
+
+The [CodeZero VS Code Extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0) was used during the first six development phases to assist with application analysis, implementation planning, API development, debugging, refactoring, and automated testing.
+
+The development process followed an incremental workflow:
+
+```text
+Requirement Analysis
+        ↓
+Implementation Planning
+        ↓
+Developer Review & Approval
+        ↓
+CodeZero-Assisted Implementation
+        ↓
+Independent Testing & Debugging
+        ↓
+Documentation & Git Commit
+```
+
+AI-generated changes were reviewed and independently verified before being incorporated into the application.
+
+### Specific Development Activities Using CodeZero
+
+#### Task 1 — Authentication & API Error Handling
+
+**How CodeZero helped:**  
+Reviewed the existing authentication flow and API error handling, identified inconsistent error responses and potential stale-session handling problems, and assisted with implementing corrective changes.
+
+**Independent verification:**  
+Executed backend and frontend tests, checked the production build, and reviewed the authentication and API-client behavior.
+
+**Final outcome:**  
+Consistent JSON API errors, safer frontend error messages, and improved session restoration that preserves authentication during temporary network failures.
+
+#### Task 2 — Role-Based Access Control & User Administration
+
+**How CodeZero helped:**  
+Assisted with designing and implementing backend role restrictions, administrator user management, support account provisioning, and validation of account operations.
+
+**Independent verification:**  
+Ran 31 backend tests and 7 frontend tests, verified the production build, and manually tested administrator workflows and unauthorized access restrictions.
+
+**Final outcome:**  
+Four application roles with backend-enforced permissions, protected administrator accounts, and controlled support account management.
+
+#### Task 3 — Ticket Assignment & Activity History
+
+**How CodeZero helped:**  
+Assisted with ticket assignment and reassignment, controlled status transitions, backend-generated activity history, and version-based concurrency checks.
+
+**Independent verification:**  
+Executed 37 backend tests and 16 frontend tests, verified the production build, and completed 28 manual browser checklist checks.
+
+**Final outcome:**  
+A controlled ticket lifecycle with role-specific access, assignment tracking, persistent activity history, and stale-update protection.
+
+#### Task 4 — SLA Monitoring & Automated Escalation
+
+**How CodeZero helped:**  
+Assisted with implementing configurable SLA policies, ticket-level policy snapshots, deadline calculations, background breach monitoring, and escalation tracking.
+
+**Independent verification:**  
+Executed 49 backend tests and 20 frontend tests. Manually verified response and resolution breaches, policy changes, reopening behavior, and deadline preservation.
+
+**Final outcome:**  
+Automated SLA monitoring with configurable response and resolution targets, persistent breach records, and escalation tracking.
+
+#### Task 5 — Ticket Comments & Notifications
+
+**How CodeZero helped:**  
+Assisted with implementing public comments, restricted internal notes, persistent notifications, recipient authorization, and retryable notification processing.
+
+**Independent verification:**  
+Executed 59 backend tests and 23 frontend tests, verified the production build, and completed seven manual browser verification scenarios.
+
+**Final outcome:**  
+Role-aware collaboration and persistent notifications with duplicate prevention and retry handling.
+
+### Additional AI Assistance
+
+After the CodeZero usage limit was reached, GitHub Copilot Chat was used for the final two development phases:
+
+- Role-specific dashboards, search, filtering, and analytics.
+- Audit logging and operational reliability.
+
+These activities are documented separately and are not represented as CodeZero-assisted work.
+
+The complete development records distinguish AI-assisted implementation, tool-run verification, independent developer testing, and known limitations.
+
+- [CodeZero Activity Log](docs/CODEZERO-ACTIVITY-LOG.md)
+- [GitHub Copilot Activity Log](docs/COPILOT-ACTIVITY-LOG.md)
+
+---
+
+## Engineering Documentation
+
+Detailed technical documentation is maintained separately to keep this README focused on application functionality and evaluation.
+
+| Document | Description |
+| :--- | :--- |
+| [API Reference](docs/API-REFERENCE.md) | API endpoints, request/response formats, validation, and permissions |
+| [Feature Map](docs/FEATURE-MAP.md) | Implemented features and application workflows |
+| [Architecture Decisions](docs/DECISIONS.md) | Engineering decisions, design rationale, and trade-offs |
+| [Development Log](docs/DEVELOPMENT-LOG.md) | Incremental development history across eight phases |
+| [Testing & Verification](docs/TESTING.md) | Automated tests, manual verification, and testing limitations |
+| [CodeZero Activity Log](docs/CODEZERO-ACTIVITY-LOG.md) | CodeZero-assisted development activities |
+| [Copilot Activity Log](docs/COPILOT-ACTIVITY-LOG.md) | Additional AI-assisted development records |
+
+---
+
+## Known Limitations
+
+- Notifications are currently delivered within the application; external email and SMS delivery are not implemented.
+- Ticket deletion is intentionally unsupported.
+- SLA deadlines use elapsed calendar time rather than business-hour calendars.
+- Background dispatchers are process-local and are not designed for distributed worker coordination.
+- Standalone MongoDB does not provide cross-document transactions. Notification and audit delivery may therefore be delayed during persistence failures.
+- Authentication audit persistence is best-effort.
+- Frontend automated tests cover utilities and API-client behavior; mounted React component integration tests are not currently included.
+- The application is configured for local execution and has not been publicly deployed.
+
+Additional implementation-specific limitations and engineering trade-offs are documented in the supporting technical documents.
+
+---
+
+## Developer
+
+**Maddikonda Veera Sesha Sai Aditya**
+
+B.Tech — KL University
+
+Developed for the **Frigga Cloud Software Developer Intern Assessment**.
+
+[GitHub Repository](https://github.com/MVSSaiAditya2055/enterprise-issue-escalation-frigga)
+
+---
+
+**ResolveNow — Bringing structure, visibility, and accountability to enterprise support.**
